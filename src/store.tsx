@@ -87,7 +87,7 @@ export function RailProvider({ uid, children }: { uid: string; children: ReactNo
       ch.on("postgres_changes", { event: "*", schema: "public", table: t }, soon);
     ch.subscribe();
     // keep the agent moving while the app is open (the server also runs it every 10s)
-    const tick = window.setInterval(() => { void sb.rpc("rail_tick", {}).then(soon); }, 8000);
+    const tick = window.setInterval(() => { void sb.auth.getSession().then(({ data }) => { if (data.session) void sb.rpc("rail_tick", {}).then(soon); }); }, 8000);
     const poll = window.setInterval(soon, 15000);
     const vis = () => document.visibilityState === "visible" && soon();
     document.addEventListener("visibilitychange", vis);
