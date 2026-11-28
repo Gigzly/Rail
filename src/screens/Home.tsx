@@ -24,9 +24,18 @@ function EventCard({ ev }: { ev: RailEvent }) {
     toast("Logged ✓", "Rail uses this to know what you actually wear");
     await reload();
   };
+  const { items } = useRail();
   const replan = async () => {
-    await sb.from("events").update({ outfit: {} }).eq("id", ev.id);
-    await sb.rpc("rail_plan_week");
+    const next = (cat: string, cur?: string) => {
+      const opts = items.filter((i) => i.owner === profile!.id && i.status === "owned" && i.category === cat);
+      if (opts.length < 2) return cur;
+      const k = opts.findIndex((i) => i.id === cur);
+      return opts[(k + 1) % opts.length].id;
+    };
+    const outfit = { ...ev.outfit, top: next("top", ev.outfit.top), bottom: next("bottom", ev.outfit.bottom) };
+    if (outfit.top === ev.outfit.top && outfit.bottom === ev.outfit.bottom) { toast("Nothing to swap yet", "Add more clothes and Rail will mix it up"); return; }
+    await sb.from("events").update({ outfit }).eq("id", ev.id);
+    toast("Swapped ✓");
     await reload();
   };
   return (
@@ -52,14 +61,18 @@ function EventCard({ ev }: { ev: RailEvent }) {
 function AddEvent({ onClose, day }: { onClose: () => void; day: Date }) {
   const { profile, reload, toast } = useRail();
   const [title, setTitle] = useState("");
-  const [date, setDate] = useState(day.toISOString().slice(0, 10));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const [date, setDate] = useState(`${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`);
   const [time, setTime] = useState("19:00");
   const [rain, setRain] = useState(false);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (!title.trim()) return;
+    const starts = new Date(`${date}T${time || "19:00"}`);
+    if (!date || isNaN(starts.getTime())) { toast("Pick a day", "Choose when it's on"); return; }
+    if (starts.getTime() < Date.now() - 3600000) { toast("That's in the past", "Pick today or later"); return; }
+    if (starts.getTime() > Date.now() + 7 * 86400000) toast("Added for later", "Rail plans outfits for the next 7 days");
     setBusy(true);
-    const starts = new Date(`${date}T${time}`);
     const { error } = await sb.from("events").insert({ owner: profile!.id, title: title.trim(), starts_at: starts.toISOString(), rain, temp: rain ? 8 : 11, wx: rain ? "🌧️" : "☁️", kind: "casual" });
     if (error) { toast("Couldn't add it", error.message); setBusy(false); return; }
     await sb.rpc("rail_plan_week");

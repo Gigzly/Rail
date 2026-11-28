@@ -38,9 +38,9 @@ export default function Auth() {
       </div>
       <div className="seg"><button className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>Sign up</button><button className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>Log in</button></div>
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {mode === "signup" && <label className="field"><span>First name</span><input className="inp" id="name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" required /></label>}
-        <label className="field"><span>Email</span><input className="inp" id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required /></label>
-        <label className="field"><span>Password</span><input className="inp" id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={6} required /></label>
+        {mode === "signup" && <label className="field"><span>First name</span><input className="inp" id="name" value={name} onChange={(e) => { setName(e.target.value); setErr(null); }} autoComplete="given-name" required /></label>}
+        <label className="field"><span>Email</span><input className="inp" id="email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); setErr(null); }} autoComplete="email" required /></label>
+        <label className="field"><span>Password</span><input className="inp" id="password" type="password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(null); }} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={6} required /></label>
         {err && <div className="err" role="alert">{err}</div>}
         <button className="btn l big" type="submit" disabled={busy}>{busy ? <span className="spin" /> : mode === "signup" ? "Create account" : "Log in"}</button>
       </form>

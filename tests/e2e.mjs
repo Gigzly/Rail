@@ -25,9 +25,16 @@ async function step(name, fn) {
   catch (e) { results.push({ name, ok: false, ms: Date.now() - t, err: String(e.message ?? e).split("\n")[0] }); }
   await page.screenshot({ path: `${SHOTS}/${String(++n).padStart(2, "0")}_${name.replace(/\W+/g, "_")}.png` }).catch(() => {});
 }
+async function closeBadge() {
+  for (const f of [page, ...page.frames()]) {
+    const x = f.locator('#lovable-badge-close, [aria-label*="lose" i][id*="lovable" i], #lovable-badge button');
+    if (await x.count().catch(() => 0)) { await x.first().click({ timeout: 2000 }).catch(() => {}); }
+  }
+  await page.evaluate(() => document.querySelectorAll('#lovable-badge, [id^="lovable-badge"]').forEach((e) => e.remove())).catch(() => {});
+}
 const tab = (label) => page.locator("nav.tabbar button", { hasText: label }).click();
 
-await step("open app", async () => { await page.goto(BASE); await page.getByRole("button", { name: "Create account" }).waitFor({ timeout: 15000 }); });
+await step("open app", async () => { await page.goto(BASE); await page.waitForTimeout(1500); await closeBadge(); await page.getByRole("button", { name: "Create account" }).waitFor({ timeout: 15000 }); });
 await step("sign up", async () => {
   await page.fill("#name", "Conor");
   await page.fill("#email", email);

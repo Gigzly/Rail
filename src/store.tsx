@@ -34,7 +34,8 @@ export function systemNotify(title: string, body?: string) {
 export function RailProvider({ uid, children }: { uid: string; children: ReactNode }) {
   const [d, setD] = useState<Data>(empty(uid));
   const [loaded, setLoaded] = useState(false);
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTabRaw] = useState<Tab>(() => { try { return (sessionStorage.getItem("rail-tab") as Tab) || "home"; } catch { return "home"; } });
+  const setTab = useCallback((t: Tab) => { setTabRaw(t); try { sessionStorage.setItem("rail-tab", t); } catch { /* storage blocked */ } }, []);
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seenNotices = useRef<Set<string> | null>(null);
