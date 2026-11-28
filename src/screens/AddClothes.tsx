@@ -3,6 +3,7 @@ import { fileToJpeg as toJpegFile } from "../components/CameraCapture";
 import { ClothSvg, clothType } from "../components/Cloth";
 import { Icon } from "../components/Icons";
 import { Portal } from "../components/ui";
+import WardrobeRecorder from "../components/WardrobeRecorder";
 import { useRail } from "../store";
 import { startScan } from "../jobs";
 import { sb } from "../supabase";
@@ -39,16 +40,19 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
   const [photo, setPhoto] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [recording, setRecording] = useState(false);
+
+  // Video, pile and receipt scans run in the background so the person can keep going.
+  const queue = (src: { file?: File; frames?: string[] }) => {
+    if (mode === "item") return;
+    startScan({ mode, ...src, uid: profile!.id, bootstrapped: !!profile?.bootstrapped, reload });
+    if (onQueued) onQueued(mode); else toast("Rail's on it", "Keep going, I'll message you when it's done");
+    onClose();
+  };
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
-    if (mode !== "item") {
-      // Video, pile and receipt scans run in the background so the person can keep going.
-      startScan({ mode, file: f, uid: profile!.id, bootstrapped: !!profile?.bootstrapped, reload });
-      if (onQueued) onQueued(mode); else toast("Rail's on it", "Keep going, I'll message you when it's done");
-      onClose();
-      return;
-    }
+    if (mode !== "item") { queue({ file: f }); return; }
     setErr(null); setBusy(true); setFound(null);
     try {
       const images = [await fileToJpeg(f)];
@@ -106,10 +110,16 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
           <div style={{ color: "#bbb", font: "500 14px/1.5 Inter", maxWidth: 320 }}>{HINT[mode]}</div>
           {err && <div className="err">{err}</div>}
           <div className="modes">{(["item", "pile", "receipt", "video"] as Mode[]).map((m) => <button key={m} className={mode === m ? "on" : ""} onClick={() => { setMode(m); setPhoto(null); }}>{{ item: "Item", pile: "Pile", receipt: "Receipt", video: "Wardrobe video" }[m]}</button>)}</div>
-          <label style={{ width: 80, height: 80, borderRadius: "50%", border: "5px solid #fff", padding: 5, cursor: "pointer", opacity: busy ? 0.5 : 1 }} aria-label={mode === "video" ? "Record or choose a video" : "Take or choose a photo"}>
-            <span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: mode === "video" ? "#EF4444" : "#fff" }} />
-            <input ref={input} type="file" accept={mode === "video" ? "video/*" : "image/*"} capture="environment" hidden disabled={busy} onChange={(e) => void onFile(e.target.files?.[0])} />
-          </label>
+          {mode === "video" ? (
+            <button style={{ width: 80, height: 80, borderRadius: "50%", border: "5px solid #fff", padding: 5, cursor: "pointer", opacity: busy ? 0.5 : 1 }} disabled={busy} onClick={() => setRecording(true)} aria-label="Record your wardrobe">
+              <span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: "#EF4444" }} />
+            </button>
+          ) : (
+            <label style={{ width: 80, height: 80, borderRadius: "50%", border: "5px solid #fff", padding: 5, cursor: "pointer", opacity: busy ? 0.5 : 1 }} aria-label="Take or choose a photo">
+              <span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: "#fff" }} />
+              <input ref={input} type="file" accept="image/*" capture="environment" hidden disabled={busy} onChange={(e) => void onFile(e.target.files?.[0])} />
+            </label>
+          )}
         </div>
       ) : (
         <div style={{ flex: 1, background: "#fff", color: "var(--ink)", borderRadius: "26px 26px 0 0", display: "flex", flexDirection: "column" }}>
@@ -136,6 +146,7 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
           </div>
         </div>
       )}
+      {recording && <WardrobeRecorder onClose={() => setRecording(false)} onPickFile={(f) => queue({ file: f })} onDone={(frames) => queue({ frames })} />}
     </div>
     </Portal>
   );

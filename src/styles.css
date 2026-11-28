@@ -221,6 +221,13 @@ a{color:inherit}
 .camView .camShot{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#1a1a1c}
 .camBar.review{flex-direction:column;align-items:stretch;gap:10px;padding:14px 20px calc(30px + var(--sab))}
 .camGhost{background:rgba(255,255,255,.1);color:#fff}
+.recBtn{width:76px;height:76px;border-radius:50%;border:4px solid #fff;padding:8px;display:flex;align-items:center;justify-content:center}
+.recBtn i{width:100%;height:100%;border-radius:50%;background:#EF4444;transition:width .2s,height .2s,border-radius .2s}
+.recBtn.on i{width:28px;height:28px;border-radius:7px}
+.recBtn:disabled{opacity:.4}
+.recBadge{position:absolute;top:12px;left:12px;display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.55);border-radius:999px;padding:6px 12px;font:600 13px Inter;font-variant-numeric:tabular-nums}
+.recBadge i{width:8px;height:8px;border-radius:50%;background:#EF4444;animation:fade 1s infinite alternate}
+.recBadge span{color:#bbb;font-weight:500}
 .jobs{position:absolute;left:12px;right:12px;bottom:calc(74px + var(--sab));z-index:20;display:flex;flex-direction:column;gap:6px;pointer-events:none}
 .job{background:rgba(18,18,20,.94);color:#fff;border-radius:14px;padding:10px 12px 11px;font:500 12.5px Inter;box-shadow:0 8px 24px rgba(0,0,0,.18);animation:drop .3s var(--ease)}
 .job b{font-weight:600;font-size:13px}.job span{color:#a3a3a3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

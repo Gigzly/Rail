@@ -42,7 +42,8 @@ async function videoFrames(file: Blob, n: number, onFrame: (i: number) => void):
 
 type Found = { name: string; category: string; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean; photo?: number };
 
-export function startScan(opts: { mode: "video" | "pile" | "receipt"; file: File; uid: string; bootstrapped: boolean; reload: () => Promise<void> }) {
+/** `frames` (already-picked JPEGs from the in-app recorder) skips decoding a video file. */
+export function startScan(opts: { mode: "video" | "pile" | "receipt"; file?: File; frames?: string[]; uid: string; bootstrapped: boolean; reload: () => Promise<void> }) {
   const id = Date.now();
   const label = { video: "Scanning your wardrobe video", pile: "Reading your photo", receipt: "Reading your receipt" }[opts.mode];
   jobs = [...jobs, { id, label, stage: "Preparing…", pct: 5 }]; emit();
@@ -50,9 +51,14 @@ export function startScan(opts: { mode: "video" | "pile" | "receipt"; file: File
   void (async () => {
     try {
       let images: string[];
-      if (opts.mode === "video") {
+      if (opts.frames?.length) {
+        images = opts.frames;
+        set(id, { pct: 35 });
+      } else if (!opts.file) {
+        throw new Error("nothing to scan");
+      } else if (opts.mode === "video") {
         set(id, { stage: "Picking frames…", pct: 10 });
-        images = await videoFrames(opts.file, 5, (i) => set(id, { pct: 10 + i * 9 }));
+        images = await videoFrames(opts.file, 8, (i) => set(id, { pct: 10 + i * 6 }));
         if (!images.length) throw new Error("no frames");
       } else {
         images = [await fileToJpeg(opts.file, 1024)];
