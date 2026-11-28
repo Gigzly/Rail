@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { Toasts } from "./components/ui";
 import { RailProvider, useRail } from "./store";
 import { sb } from "./supabase";
+import { addFriendByCode, takePendingFriend } from "./friendInvite";
 import { resumeScans, useJobs } from "./jobs";
 import { closeManualAdd, openManualAdd, useManualAdd } from "./manualAdd";
 import AddClothes from "./screens/AddClothes";
@@ -44,6 +45,15 @@ function ManualAddHost() {
 
 function Shell({ warn }: { warn?: string }) {
   const { loaded, profile, tab, reload, toast } = useRail();
+  // Opened Rail from a friend's QR or link: add them now that we're signed in.
+  useEffect(() => {
+    if (!profile) return;
+    const code = takePendingFriend();
+    if (code) void addFriendByCode(code, profile.friend_code).then((r) => {
+      if ("error" in r) toast("Couldn't add that friend", r.error);
+      else { toast(`${r.name} added ✓`, "You can borrow from each other now"); void reload(); }
+    });
+  }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const uid = profile?.id, bootstrapped = !!profile?.bootstrapped;
   // Finish wardrobe scans that were interrupted by a reload or the app being closed.
   useEffect(() => { if (uid) void resumeScans(uid, { bootstrapped, reload }); }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps

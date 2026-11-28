@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AvatarSvg } from "../components/Avatar";
 import CameraCapture from "../components/CameraCapture";
+import FriendQr from "../components/FriendQr";
 import { Icon } from "../components/Icons";
 import { Sheet, Toggle } from "../components/ui";
 import { useRail } from "../store";
@@ -16,7 +17,7 @@ export default function Settings({ onClose }: { onClose: () => void }) {
   const { profile, reload, toast } = useRail();
   const p = profile!;
   const [perm, setPerm] = useState(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
-  const [sub, setSub] = useState<null | "camera" | "vinted" | "card">(null);
+  const [sub, setSub] = useState<null | "camera" | "vinted" | "card" | "qr">(null);
   const save = async (patch: Record<string, unknown>) => { const { error } = await sb.from("profiles").update(patch).eq("id", p.id); if (error) toast("Couldn't save", error.message); await reload(); };
   const askNotify = async () => { if (typeof Notification === "undefined") return; setPerm(await Notification.requestPermission()); };
   const copy = async () => { try { await navigator.clipboard.writeText(p.friend_code); toast("Copied your code"); } catch { toast("Your code is " + p.friend_code); } };
@@ -57,7 +58,7 @@ export default function Settings({ onClose }: { onClose: () => void }) {
         <div className="av" style={{ width: 64, height: 86, borderRadius: 14 }}>
           {p.avatar_mode === "photo" && p.photo_url ? <img src={p.photo_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <AvatarSvg skin={p.skin} hair={p.hair} />}
         </div>
-        <div style={{ flex: 1, minWidth: 0 }}><b className="h2">{p.name}</b><div className="t2">Friend code <b style={{ color: "var(--ink)", letterSpacing: ".06em" }}>{p.friend_code}</b> <button className="linkBtn" onClick={() => void copy()}>Copy</button></div></div>
+        <div style={{ flex: 1, minWidth: 0 }}><b className="h2">{p.name}</b><div className="t2">Friend code <b style={{ color: "var(--ink)", letterSpacing: ".06em" }}>{p.friend_code}</b> <button className="linkBtn" onClick={() => setSub("qr")}>Show QR</button> · <button className="linkBtn" onClick={() => void copy()}>Copy</button></div></div>
       </div>
 
       <div className="grp">
@@ -113,6 +114,13 @@ export default function Settings({ onClose }: { onClose: () => void }) {
       </div>
 
       <button className="btn g big" onClick={() => void sb.auth.signOut()}>Log out</button>
+      {sub === "qr" && <Sheet onClose={() => setSub(null)}>
+        <b style={{ font: "800 20px Inter" }}>Your friend QR</b>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
+          <FriendQr code={p.friend_code} size={240} />
+          <div className="t2">Code <b style={{ color: "var(--ink)", letterSpacing: ".08em" }}>{p.friend_code}</b>. Friends scan this in Rail (Friends → Add), or with their phone's camera.</div>
+        </div>
+      </Sheet>}
       {sub === "vinted" && <VintedSheet onClose={() => setSub(null)} onDone={() => toast("Vinted connected")} />}
       {sub === "card" && <CardSheet onClose={() => setSub(null)} onDone={(l) => toast("Card added", l)} />}
     </Sheet>
