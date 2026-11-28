@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Cloth } from "../components/Cloth";
 import { Icon } from "../components/Icons";
 import { Header, PersonPic, Sheet } from "../components/ui";
+import FriendQr from "../components/FriendQr";
+import QrScanner from "../components/QrScanner";
+import { addFriendByCode } from "../friendInvite";
+import { normCode } from "../friendLink";
 import { ThreadList } from "./Messages";
 import { useRail } from "../store";
 import { monthsSince, sb } from "../supabase";
@@ -11,20 +15,30 @@ function AddFriend({ onClose }: { onClose: () => void }) {
   const { profile, reload, toast } = useRail();
   const [code, setCode] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const add = async () => {
-    setErr(null);
-    const { data, error } = await sb.rpc("rail_add_friend", { p_code: code });
-    if (error) { setErr(error.message); return; }
-    toast(`${data} added ✓`, "You can borrow from each other now");
+  const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const add = async (c: string) => {
+    setErr(null); setBusy(true);
+    const r = await addFriendByCode(c, profile?.friend_code);
+    setBusy(false);
+    if ("error" in r) { setErr(r.error); return; }
+    toast(`${r.name} added ✓`, "You can borrow from each other now");
     await reload(); onClose();
   };
+  const onScan = useCallback((c: string) => { setScanning(false); setCode(c); void add(c); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Sheet onClose={onClose}>
       <b style={{ font: "800 20px Inter" }}>Add a friend</b>
-      <div className="card"><div className="t2">Your code</div><div style={{ font: "800 26px Inter", letterSpacing: ".1em" }}>{profile?.friend_code}</div><div className="t2">Share it so friends can add you.</div></div>
-      <label className="field"><span>Friend's code</span><input className="inp" id="code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="e.g. 7F3K2A" maxLength={8} /></label>
-      {err && <div className="err">{err}</div>}
-      <button className="btn big" disabled={code.length < 4} onClick={() => void add()}>Add friend</button>
+      <button className="btn big" onClick={() => { setErr(null); setScanning(true); }} disabled={busy}><Icon name="qr" size={18} />Scan a friend's QR</button>
+      {profile?.friend_code && <div className="card" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textAlign: "center" }}>
+        <div className="t2">Your QR · code <b style={{ color: "var(--ink)", letterSpacing: ".08em" }}>{profile.friend_code}</b></div>
+        <FriendQr code={profile.friend_code} size={184} />
+        <div className="t2" style={{ fontSize: 12.5 }}>Friends scan this in Rail, or with their phone's camera.</div>
+      </div>}
+      <label className="field"><span>Or type their code</span><input className="inp" id="code" value={code} onChange={(e) => { setCode(normCode(e.target.value)); setErr(null); }} placeholder="e.g. 7F3K2A" maxLength={12} autoCapitalize="characters" autoCorrect="off" spellCheck={false} /></label>
+      {err && <div className="err" role="alert">{err}</div>}
+      <button className="btn g big" disabled={code.length < 4 || busy} onClick={() => void add(code)}>{busy ? <span className="spin" /> : "Add friend"}</button>
+      {scanning && <QrScanner onCode={onScan} onClose={() => setScanning(false)} />}
     </Sheet>
   );
 }
