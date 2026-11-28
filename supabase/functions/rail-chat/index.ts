@@ -27,6 +27,7 @@ How you act:
 5. If they want to sell or clear out, call sell_unworn (or list_for_sale for named items).
 6. Anything that spends money is approved by their tap on the buttons the tools post. Everything else you just do.
 7. If they ask what a friend is wearing on a day, or want to avoid clashing with a friend, call friend_outfit for that friend and day. Say what the friend is wearing; if it clashes with their own outfit (same colours or the same look), pick a swap from their wardrobe, call set_outfit for that day and tell them the new outfit.
+8. If they're in a shop or asking whether to buy something specific, don't search (this overrides rule 1): check my_wardrobe for something similar (same type and colour family, e.g. off-white counts as white) and give a clear verdict in one or two lines. If they already own something close, name it and say skip it; if it fills a real gap, say buy it and what it goes with.
 
 Never write "should I", "do you want me to", "I can help", "let me know" or ask for details you can infer. Never invent problems, glitches or limits. Never tell them to do something a tool can do.
 
@@ -95,7 +96,7 @@ async function photoForNewListing(db: any, uid: string, auth: string) {
     if (up.error) return;
     const url = admin.storage.from("items").getPublicUrl(path).data.publicUrl;
     await admin.from("market_items").update({ image_url: url }).eq("id", mk.id);
-    const { data: msgs } = await admin.from("messages").select("id,body").eq("owner", uid).contains("actions", [{ approval_id: ap.id }]);
+    const { data: msgs } = await admin.from("messages").select("id,body").eq("owner", uid).filter("actions", "cs", JSON.stringify([{ approval_id: ap.id }]));
     for (const msg of msgs ?? []) if (!msg.body.startsWith("[img]")) await admin.from("messages").update({ body: `[img]${url} ${msg.body}` }).eq("id", msg.id);
   } catch (e) { console.error("listing photo", e); }
 }
@@ -180,8 +181,10 @@ Deno.serve(async (req: Request) => {
 
   // Acting, not chatting: "I need / want / looking for <item>" goes straight to the search, which
   // posts a concrete option (yours, a friend's to borrow, or a Vinted listing) with buttons.
-  // Not for questions about what someone is wearing ("I don't want to clash with Fionn"): those go to the AI.
-  if (/\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text) && !/\b(clash|clashing|wearing|match(ing)? with)\b/i.test(text)) {
+  // Not for questions the AI should judge: what someone is wearing ("I don't want to clash with Fionn") or
+  // whether to buy something they're looking at in a shop ("I'm in Zara, should I buy this white polo?").
+  const advice = /\b(clash|clashing|wearing|match(ing)? with|should i|shall i|is it worth|worth (it|buying|getting)|i['’]?m in|i am in|in the shop|in store|do i (need|have))\b/i.test(text);
+  if (!advice && /\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text)) {
     const { data: th } = await db.from("threads").select("id").eq("owner", uid).eq("kind", "rail").maybeSingle();
     const { data: lastMsgs } = th ? await db.from("messages").select("sender,body").eq("thread_id", th.id).order("created_at", { ascending: false }).limit(6) : { data: [] as any[] };
     const recent = (lastMsgs ?? []).reverse().map((m: any) => `${m.sender === "me" ? "Them" : "Rail"}: ${String(m.body).replace(/^\[img\]\S+\s*/, "").slice(0, 200)}`).join("\n");
