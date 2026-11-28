@@ -3,7 +3,8 @@ import { Icon, Logo } from "../components/Icons";
 import { PersonPic } from "../components/ui";
 import { useRail } from "../store";
 import { ago, sb, timeStr } from "../supabase";
-import type { Thread } from "../types";
+import { openManualAdd } from "../manualAdd";
+import type { MessageAction, Thread } from "../types";
 
 export function Pic({ t, size = 48 }: { t: Thread; size?: number }) {
   const { personById } = useRail();
@@ -71,12 +72,18 @@ export function ChatLog({ t, onScrollDir, after, padTop }: { t: Thread | undefin
             <div className={"bub" + (mine ? " mine" : "") + (onBehalf ? " onbehalf" : "")} style={onBehalf ? { alignSelf: "flex-end" } : undefined}>
               <Body text={m.body} /><small>{timeStr(m.created_at)}</small>
             </div>
-            {m.actions && m.actions.length > 0 && (() => {
-              const ap = approvals.find((a) => a.id === m.actions![0].approval_id);
+            {m.actions && m.actions.some((a) => a.open === "add_manual") && (
+              <div className="qr">
+                {m.actions.filter((a) => a.open === "add_manual").map((a, i) => <button key={i} className="p" onClick={() => openManualAdd()}>{a.label}</button>)}
+              </div>
+            )}
+            {m.actions && m.actions.some((a) => a.approval_id) && (() => {
+              const acts = m.actions!.filter((a): a is MessageAction & { approval_id: string; decision: string } => !!a.approval_id);
+              const ap = approvals.find((a) => a.id === acts[0].approval_id);
               const done = !ap || ap.status !== "pending";
               return (
                 <div className="qr">
-                  {m.actions.map((a, i) => (
+                  {acts.map((a, i) => (
                     <button key={i} className={i === 0 ? "p" : ""} disabled={done || !!busy} onClick={() => void tap(a.approval_id, a.decision)}>
                       {busy === a.approval_id + a.decision ? "…" : a.label}
                     </button>

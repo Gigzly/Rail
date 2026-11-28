@@ -33,6 +33,8 @@ export type Listing = {
 export type Offer = { id: string; listing_id: string; buyer_name: string; amount: number; counter: number | null; status: string; created_at: string };
 export type Purchase = { id: string; item_id: string | null; price: number; status: "arriving" | "delivered"; created_at: string };
 export type Thread = { id: string; kind: "rail" | "friend" | "buyer"; title: string; peer_id: string | null; listing_id: string | null; unread: number; updated_at: string };
-export type Message = { id: string; thread_id: string; sender: "rail" | "me" | "peer"; body: string; actions: { label: string; approval_id: string; decision: string }[] | null; created_at: string };
+/** Chat buttons: approve/decline something, or open a screen in the app (e.g. the manual "Add to wardrobe" form). */
+export type MessageAction = { label: string; approval_id: string; decision: string; open?: undefined } | { label: string; open: "add_manual"; approval_id?: undefined; decision?: undefined };
+export type Message = { id: string; thread_id: string; sender: "rail" | "me" | "peer"; body: string; actions: MessageAction[] | null; created_at: string };
 export type Notice = { id: string; title: string; body: string; kind: string; link: string | null; read: boolean; created_at: string };
 export type Tab = "chat" | "wardrobe" | "sell" | "friends";

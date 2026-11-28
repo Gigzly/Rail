@@ -3,6 +3,7 @@ import { fileToJpeg } from "./components/CameraCapture";
 import { contrast, gray, pickFrames, sharpness, signature, type Frame } from "./frameFilter";
 import { dedupe, namesText, readScan, sampleTimes, type Existing, type Found } from "./scan";
 import { clearPending, pendingFor, savePending, type PendingScan } from "./scanQueue";
+import { MANUAL_ACTION } from "./manualAdd";
 import { sb } from "./supabase";
 
 /**
@@ -10,7 +11,8 @@ import { sb } from "./supabase";
  * 1. prepare JPEGs (video → sharp, non-duplicate frames), 2. keep them on the device until saved (scanQueue),
  * 3. rail-ai finds the clothes, 4. drop duplicates, 5. save once, 6. re-plan + tell the person (never undoes the save).
  */
-export type Job = { id: number; label: string; stage: string; pct: number; done?: boolean; error?: string; retry?: () => void; dismiss?: () => void };
+/** `manual` shows "Add manually" on a failed scan (opens the manual form). Failed jobs stay until dismissed. */
+export type Job = { id: number; label: string; stage: string; pct: number; done?: boolean; error?: string; retry?: () => void; dismiss?: () => void; manual?: boolean };
 let jobs: Job[] = [];
 const subs = new Set<(j: Job[]) => void>();
 const emit = () => subs.forEach((f) => f([...jobs]));
@@ -67,6 +69,16 @@ const WHAT = { video: "wardrobe video", pile: "photos", receipt: "receipt" } as 
 
 type Ctx = { bootstrapped: boolean; reload: () => Promise<void> };
 const say = (body: string) => sb.rpc("rail_ob", { p_sender: "rail", p_body: body });
+/**
+ * A failure message in the Rail chat with an "Add manually" button. The button is attached by rail_message_action
+ * (migration 20261128200000); if that isn't applied yet, the message still posts, just without the button.
+ */
+async function sayFailed(body: string) {
+  try {
+    const { data: id } = await say(`${body} Or add it manually.`);
+    if (typeof id === "string") await sb.rpc("rail_message_action", { p_message: id, p_actions: [MANUAL_ACTION] });
+  } catch (e) { console.error("failure message", e); }
+}
 
 /** Save the frame each item is seen best in as that item's picture (the person's own photo, no AI cost). */
 async function framePhotos(s: PendingScan, items: Found[]): Promise<Map<number, string>> {
@@ -101,14 +113,15 @@ async function runScan(s: PendingScan, ctx: Ctx) {
 
     if (res.kind === "error") {
       // Keep the frames so "Try again" (or the next app open) doesn't need the video again. Nothing was saved.
-      set(s.id, { stage: res.message, pct: 100, done: true, error: "failed", retry, dismiss });
+      set(s.id, { stage: res.message, pct: 100, done: true, error: "failed", retry, dismiss, manual: true });
       return;
     }
     if (res.kind === "empty") {
       await clearPending(s.id);
-      set(s.id, { stage: "No clothes spotted", pct: 100, done: true });
-      await say(s.mode === "receipt" ? "I couldn't find any clothes on that receipt." : "I couldn't spot any clothes in that one. Try again in better light, or snap items one by one.");
-      await ctx.reload(); drop(s.id, 4000);
+      // Stays until dismissed, with "Add manually", so the person can still get the item in.
+      set(s.id, { stage: "No clothes spotted", pct: 100, done: true, error: "empty", dismiss: () => remove(s.id), manual: true });
+      await sayFailed(s.mode === "receipt" ? "I couldn't find any clothes on that receipt." : "I couldn't spot any clothes in that one. Try again in better light, or snap items one by one.");
+      await ctx.reload();
       return;
     }
 
@@ -128,7 +141,7 @@ async function runScan(s: PendingScan, ctx: Ctx) {
     const r = await sb.rpc("rail_add_items", { p_items: fresh.map(({ photo, ...f }) => ({ ...f, source: s.mode, image_url: photo != null ? photos.get(photo) ?? null : null, wear_count: 0, last_worn: null })) });
     if (r.error) {
       console.error("rail_add_items", r.error);
-      set(s.id, { stage: "Couldn't save them", pct: 100, done: true, error: "failed", retry, dismiss });
+      set(s.id, { stage: "Couldn't save them", pct: 100, done: true, error: "failed", retry, dismiss, manual: true });
       return;
     }
     await clearPending(s.id); // saved: from here on, nothing may tell the person to scan again
@@ -163,8 +176,8 @@ export function startScan(opts: { mode: "video" | "pile" | "receipt"; files?: Fi
       }
     } catch (e) {
       console.error("scan prepare", e);
-      set(id, { stage: opts.mode === "video" ? "Couldn't open that video" : "Couldn't open that photo", pct: 100, done: true, error: "failed", dismiss: () => remove(id) });
-      try { await say(opts.mode === "video" ? "That video wouldn't open on my side. Try a shorter clip (10–20 seconds), or film it in the app." : "I couldn't open that photo. Try another one."); } catch { /* message is a nice-to-have */ }
+      set(id, { stage: opts.mode === "video" ? "Couldn't open that video" : "Couldn't open that photo", pct: 100, done: true, error: "failed", dismiss: () => remove(id), manual: true });
+      await sayFailed(opts.mode === "video" ? "That video wouldn't open on my side. Try a shorter clip (10–20 seconds), or film it in the app." : "I couldn't open that photo. Try another one.");
       return;
     }
     const s: PendingScan = { id, uid: opts.uid, mode: opts.mode, images, startedAt: id };
