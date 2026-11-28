@@ -28,16 +28,16 @@ Borrow-first, calendar planning and selling unworn clothes are how it delivers o
 
 ## Operating Context
 
-- Rail talks to the person in a chat thread (Messages → Rail) that works like WhatsApp: Rail texts first, and approvals are tap-to-answer buttons.
+- Rail talks to the person in a chat (the Home screen) that works like WhatsApp: Rail texts first, and approvals are tap-to-answer buttons.
 - Onboarding happens inside that chat: photo or avatar, sizes (more than one per type allowed), wardrobe (camera, video, receipt, or tapping basics), calendar, Vinted, monthly budget, card (can be skipped with "Later"), how hands-off Rail should be, and notifications. The in-app copy says setup takes about two minutes.
-- Tabs: Wardrobe · Buy & Sell · Home (calendar) · Messages · Friends.
+- Tabs: Home (the Rail chat, with the week and the day's outfit on top) · My wardrobe · Buy & Sell · Friends.
 - Sign-in: email, Google or Apple. Google also gives read-only access to Google Calendar (real events instead of the sample week) and Gmail (clothes from order-confirmation emails).
 - A background loop on the server keeps things moving while the app is closed: friends reply, buyers make offers, Rail counters, parcels arrive. Updates arrive as toasts, phone notifications and badges.
 
 ## Capabilities and Constraints
 
 - **Stage: hackathon demo.** Built for TES Startup Weekend 2026 (Team 8). Judges are an audience alongside students.
-- **Real:** sign-up, wardrobe, outfit planning, avatar, borrowing between real users, messaging, notifications, calendar invites for pickups, AI clothing recognition (when the API key is set), Google Calendar and Gmail import.
+- **Real:** sign-up, wardrobe, outfit planning, avatar, borrowing between real users, messaging, notifications, calendar invites for pickups, AI clothing recognition, Google Calendar import, and Gmail import (only when the Claude API key is set).
 - **Simulated:** Vinted listing, selling and buying (Vinted has no public API), buyers and their offers, the sample calendar week and weather, payment. Demo friends (Aoife, Fionn, Mustafa, Sarah, Rory) are bots that always say yes.
 - Spending: the person sets a monthly limit, which can be €0 ("always ask"). Nothing is charged without their OK, and the card step is optional.
 - Currency is euro.
