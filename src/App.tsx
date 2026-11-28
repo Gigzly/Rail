@@ -71,10 +71,35 @@ function Shell({ warn }: { warn?: string }) {
   );
 }
 
+/** Pre-launch: everyone sees this except allowlisted team accounts (checked server-side by rail_has_access). */
+function ComingSoon({ signedIn }: { signedIn?: boolean }) {
+  const [team, setTeam] = useState(false);
+  if (team && !signedIn) return <Auth />;
+  return (
+    <div className="scroll" style={{ paddingTop: "calc(90px + var(--sat))", gap: 18, alignItems: "center", textAlign: "center" }}>
+      <span className="logoTile big"><svg viewBox="0 0 100 90" width="40" height="36"><path d="M42 22a8 8 0 1 1 10 8q-2 1-2 6v6L92 72q4 5-3 6H11q-7-1-3-6L50 42" fill="none" stroke="#0A0A0B" strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+      <h1 style={{ font: "800 34px/1.1 Inter", letterSpacing: "-.04em", margin: 0 }}>Rail is coming soon</h1>
+      <p className="t2" style={{ fontSize: 16, lineHeight: 1.5, maxWidth: 320, margin: 0 }}>
+        {signedIn ? "Your account isn't in the early access group yet. " : ""}We're putting the finishing touches on it. Join the waitlist and you'll be first in when we open.
+      </p>
+      <a className="btn big" href="/waitlist" style={{ textDecoration: "none", width: "100%", maxWidth: 340 }}>Join the waitlist</a>
+      {signedIn
+        ? <button className="btn g big" style={{ width: "100%", maxWidth: 340 }} onClick={() => void sb.auth.signOut()}>Log out</button>
+        : <button className="linkBtn" style={{ marginTop: 18, color: "var(--muted)" }} onClick={() => setTeam(true)}>Team sign in</button>}
+    </div>
+  );
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [finishing, setFinishing] = useState<"busy" | string | null>(null);
   const [warn, setWarn] = useState<string>();
+  const [access, setAccess] = useState<Record<string, boolean>>({});
+  const uid = session?.user.id;
+  useEffect(() => {
+    if (!uid || access[uid] !== undefined) return;
+    void sb.rpc("rail_has_access").then(({ data, error }) => setAccess((a) => ({ ...a, [uid]: !error && data === true })));
+  }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
   const finish = (s: Session) => { setFinishing("busy"); void finishOAuth(s).then((r) => { setFinishing(r.fatal ?? null); setWarn(r.warn); }); };
   // Back from Google/Apple: make sure the profile exists and Google Calendar/Gmail are linked before the app loads.
   useEffect(() => { if (session && needsFinish(session)) finish(session); }, [session?.user.id, session?.provider_token]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,8 +119,10 @@ export default function App() {
           <button className="btn g big" onClick={() => { setFinishing(null); void sb.auth.signOut(); }}>Log out</button>
         </div>
       ) : session ? (
-        <RailProvider key={session.user.id} uid={session.user.id}><Shell warn={warn} /></RailProvider>
-      ) : <Auth />}
+        access[session.user.id] === undefined ? <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>
+        : access[session.user.id] ? <RailProvider key={session.user.id} uid={session.user.id}><Shell warn={warn} /></RailProvider>
+        : <ComingSoon signedIn />
+      ) : <ComingSoon />}
     </div>
   );
 }
