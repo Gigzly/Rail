@@ -1,7 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 
-export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
-export const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_KEY as string;
+// Publishable (public) values, so the app also builds on hosts without env vars (Lovable, Netlify).
+export const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string) || "https://vjvacusyadeuctivcirn.supabase.co";
+export const SUPABASE_KEY = (import.meta.env.VITE_SUPABASE_KEY as string) || "sb_publishable_x_lIBuU8yRg0dtpjgTkrKQ_kC90xYrt";
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 export const eur = (n: number | null | undefined) => "€" + (Math.round(Number(n ?? 0) * 100) / 100).toString().replace(/\.0+$/, "");
