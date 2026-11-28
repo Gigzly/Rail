@@ -13,7 +13,7 @@ export type Mode = "item" | "pile" | "receipt" | "video";
 type Found = { name: string; category: Category; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean; keep: boolean };
 const HINT: Record<Mode, string> = {
   item: "Snap one piece of clothing. Rail tags the type, colour and size.",
-  pile: "Throw a few things on the bed and take one photo.",
+  pile: "Throw a few things on the bed and take a photo, or choose up to 8 photos.",
   receipt: "Photograph a shop receipt. Rail adds everything you bought, in the background.",
   video: "Film a slow 10–20 second sweep of your wardrobe. Rail scans it in the background while you carry on.",
 };
@@ -43,16 +43,18 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
   const [recording, setRecording] = useState(false);
 
   // Video, pile and receipt scans run in the background so the person can keep going.
-  const queue = (src: { file?: File; frames?: string[] }) => {
+  const queue = (src: { files?: File[]; frames?: string[] }) => {
     if (mode === "item") return;
     startScan({ mode, ...src, uid: profile!.id, bootstrapped: !!profile?.bootstrapped, reload });
     if (onQueued) onQueued(mode); else toast("Rail's on it", "Keep going, I'll message you when it's done");
     onClose();
   };
 
-  const onFile = async (f: File | undefined) => {
+  const onFiles = async (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    const f = files[0];
     if (!f) return;
-    if (mode !== "item") { queue({ file: f }); return; }
+    if (mode !== "item") { queue({ files }); if (input.current) input.current.value = ""; return; }
     setErr(null); setBusy(true); setFound(null);
     try {
       const images = [await fileToJpeg(f)];
@@ -117,7 +119,8 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
           ) : (
             <label style={{ width: 80, height: 80, borderRadius: "50%", border: "5px solid #fff", padding: 5, cursor: "pointer", opacity: busy ? 0.5 : 1 }} aria-label="Take or choose a photo">
               <span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: "#fff" }} />
-              <input ref={input} type="file" accept="image/*" capture="environment" hidden disabled={busy} onChange={(e) => void onFile(e.target.files?.[0])} />
+              {/* Pile: several photos from the library (no `capture`, so the picker allows multiple). */}
+              <input ref={input} type="file" accept="image/*" {...(mode === "pile" ? { multiple: true } : { capture: "environment" as const })} hidden disabled={busy} onChange={(e) => void onFiles(e.target.files)} />
             </label>
           )}
         </div>
@@ -146,7 +149,7 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
           </div>
         </div>
       )}
-      {recording && <WardrobeRecorder onClose={() => setRecording(false)} onPickFile={(f) => queue({ file: f })} onDone={(frames) => queue({ frames })} />}
+      {recording && <WardrobeRecorder onClose={() => setRecording(false)} onPickFile={(f) => queue({ files: [f] })} onDone={(frames) => queue({ frames })} />}
     </div>
     </Portal>
   );

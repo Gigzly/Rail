@@ -1,14 +1,24 @@
 import { useEffect, useState } from "react";
 import { fileToJpeg } from "./components/CameraCapture";
+import { contrast, gray, pickFrames, sharpness, signature, type Frame } from "./frameFilter";
+import { dedupe, namesText, readScan, sampleTimes, type Existing, type Found } from "./scan";
+import { clearPending, pendingFor, savePending, type PendingScan } from "./scanQueue";
 import { sb } from "./supabase";
 
-/** Background scans (wardrobe video, pile photo, receipt): the person keeps going while Rail works. */
-export type Job = { id: number; label: string; stage: string; pct: number; done?: boolean; error?: string };
+/**
+ * Background scans (wardrobe video, pile photos, receipt): the person keeps going while Rail works.
+ * 1. prepare JPEGs (video → sharp, non-duplicate frames), 2. keep them on the device until saved (scanQueue),
+ * 3. rail-ai finds the clothes, 4. drop duplicates, 5. save once, 6. re-plan + tell the person (never undoes the save).
+ */
+export type Job = { id: number; label: string; stage: string; pct: number; done?: boolean; error?: string; retry?: () => void; dismiss?: () => void };
 let jobs: Job[] = [];
 const subs = new Set<(j: Job[]) => void>();
 const emit = () => subs.forEach((f) => f([...jobs]));
+const add = (j: Job) => { jobs = [...jobs.filter((x) => x.id !== j.id), j]; emit(); };
 const set = (id: number, patch: Partial<Job>) => { jobs = jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)); emit(); };
-const drop = (id: number, ms: number) => setTimeout(() => { jobs = jobs.filter((j) => j.id !== id); emit(); }, ms);
+const remove = (id: number) => { jobs = jobs.filter((j) => j.id !== id); emit(); };
+const drop = (id: number, ms: number) => setTimeout(() => remove(id), ms);
+const running = new Set<number>();
 
 export function useJobs() {
   const [list, setList] = useState<Job[]>(jobs);
@@ -18,75 +28,158 @@ export function useJobs() {
 
 const timeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
 
-/** Pull a few small frames out of a video. Each step has a timeout so a stubborn file can't hang the app. */
-async function videoFrames(file: Blob, n: number, onFrame: (i: number) => void): Promise<string[]> {
+const AW = 160; // analysis width (same as the in-app recorder)
+const OUT = 640; // longest side of frames sent to the model
+
+/**
+ * Frames from an uploaded video, about one per second, through the same blur/duplicate filter as the in-app recorder.
+ * Each step has a timeout so a stubborn file can't hang the app.
+ */
+async function videoFrames(file: Blob, onProgress: (done: number, total: number) => void): Promise<string[]> {
   const url = URL.createObjectURL(file);
   const v = document.createElement("video");
   v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
   try {
     await timeout(new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; v.load(); }), 12000);
-    const dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
-    const out: string[] = [];
-    for (let i = 0; i < n; i++) {
-      v.currentTime = Math.min(dur - 0.05, (dur * (i + 0.5)) / n);
+    if (!v.videoWidth) throw new Error("no video track");
+    const a = document.createElement("canvas"); a.width = AW; a.height = Math.max(1, Math.round((AW * v.videoHeight) / v.videoWidth));
+    const k = Math.min(1, OUT / Math.max(v.videoWidth, v.videoHeight));
+    const b = document.createElement("canvas"); b.width = Math.round(v.videoWidth * k); b.height = Math.round(v.videoHeight * k);
+    const actx = a.getContext("2d", { willReadFrequently: true })!, bctx = b.getContext("2d")!;
+    const times = sampleTimes(v.duration);
+    const frames: Frame[] = [];
+    for (let i = 0; i < times.length; i++) {
+      v.currentTime = times[i];
       try { await timeout(new Promise((res) => { v.onseeked = res; }), 4000); } catch { continue; }
-      const s = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
-      const c = document.createElement("canvas"); c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s);
-      c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
-      out.push(c.toDataURL("image/jpeg", 0.75).split(",")[1]);
-      onFrame(i + 1);
+      actx.drawImage(v, 0, 0, a.width, a.height);
+      const px = actx.getImageData(0, 0, a.width, a.height).data;
+      const g = gray(px, a.width, a.height);
+      bctx.drawImage(v, 0, 0, b.width, b.height);
+      frames.push({ jpeg: b.toDataURL("image/jpeg", 0.8).split(",")[1], sharp: sharpness(g, a.width, a.height), contrast: contrast(g), sig: signature(px, a.width, a.height), t: times[i] });
+      onProgress(i + 1, times.length);
     }
-    return out;
+    return pickFrames(frames).map((f) => f.jpeg);
   } finally { URL.revokeObjectURL(url); v.removeAttribute("src"); }
 }
 
-type Found = { name: string; category: string; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean; photo?: number };
+const LABEL = { video: "Scanning your wardrobe video", pile: "Reading your photos", receipt: "Reading your receipt" } as const;
+const WHAT = { video: "wardrobe video", pile: "photos", receipt: "receipt" } as const;
 
-/** `frames` (already-picked JPEGs from the in-app recorder) skips decoding a video file. */
-export function startScan(opts: { mode: "video" | "pile" | "receipt"; file?: File; frames?: string[]; uid: string; bootstrapped: boolean; reload: () => Promise<void> }) {
-  const id = Date.now();
-  const label = { video: "Scanning your wardrobe video", pile: "Reading your photo", receipt: "Reading your receipt" }[opts.mode];
-  jobs = [...jobs, { id, label, stage: "Preparing…", pct: 5 }]; emit();
-  const say = (body: string) => sb.rpc("rail_ob", { p_sender: "rail", p_body: body });
-  void (async () => {
+type Ctx = { bootstrapped: boolean; reload: () => Promise<void> };
+const say = (body: string) => sb.rpc("rail_ob", { p_sender: "rail", p_body: body });
+
+/** Save the frame each item is seen best in as that item's picture (the person's own photo, no AI cost). */
+async function framePhotos(s: PendingScan, items: Found[]): Promise<Map<number, string>> {
+  const urls = new Map<number, string>();
+  if (s.mode === "receipt") return urls; // a receipt photo isn't a picture of the clothes
+  const wanted = [...new Set(items.map((i) => i.photo).filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < s.images.length))];
+  await Promise.all(wanted.map(async (n) => {
     try {
-      let images: string[];
-      if (opts.frames?.length) {
-        images = opts.frames;
-        set(id, { pct: 35 });
-      } else if (!opts.file) {
-        throw new Error("nothing to scan");
-      } else if (opts.mode === "video") {
-        set(id, { stage: "Picking frames…", pct: 10 });
-        images = await videoFrames(opts.file, 8, (i) => set(id, { pct: 10 + i * 6 }));
+      const path = `${s.uid}/scan-${s.id}-${n}.jpg`; // fixed path: a resumed scan reuses the same file
+      const bytes = Uint8Array.from(atob(s.images[n]), (c) => c.charCodeAt(0));
+      const up = await sb.storage.from("items").upload(path, bytes, { contentType: "image/jpeg" });
+      if (up.error && !/exists|duplicate/i.test(up.error.message)) return;
+      urls.set(n, sb.storage.from("items").getPublicUrl(path).data.publicUrl);
+    } catch (e) { console.error("frame photo", e); }
+  }));
+  return urls;
+}
+
+/** Steps 3–6 for a scan whose frames are ready (new, retried, or resumed after a restart). */
+async function runScan(s: PendingScan, ctx: Ctx) {
+  if (running.has(s.id)) return;
+  running.add(s.id);
+  const retry = () => { set(s.id, { error: undefined, done: false, retry: undefined, dismiss: undefined, stage: "Trying again…", pct: 40 }); void runScan(s, ctx); };
+  const dismiss = () => { void clearPending(s.id); remove(s.id); };
+  try {
+    set(s.id, { stage: "Rail is spotting your clothes…", pct: 60 });
+    let res;
+    try {
+      const { data, error } = await timeout(sb.functions.invoke("rail-ai", { body: { mode: s.mode, images: s.images.map((d) => ({ data: d, media_type: "image/jpeg" })) } }), 90000);
+      res = readScan(data, error);
+    } catch (e) { console.error("rail-ai", e); res = readScan(null, e); }
+
+    if (res.kind === "error") {
+      // Keep the frames so "Try again" (or the next app open) doesn't need the video again. Nothing was saved.
+      set(s.id, { stage: res.message, pct: 100, done: true, error: "failed", retry, dismiss });
+      return;
+    }
+    if (res.kind === "empty") {
+      await clearPending(s.id);
+      set(s.id, { stage: "No clothes spotted", pct: 100, done: true });
+      await say(s.mode === "receipt" ? "I couldn't find any clothes on that receipt." : "I couldn't spot any clothes in that one. Try again in better light, or snap items one by one.");
+      await ctx.reload(); drop(s.id, 4000);
+      return;
+    }
+
+    // Skip anything this scan (or a retry of it) already saved, and repeats within the scan.
+    const { data: have } = await sb.from("items").select("name,category,created_at").eq("owner", s.uid);
+    const { fresh, skipped } = dedupe(res.items, (have ?? []) as Existing[], s.startedAt);
+    if (!fresh.length) {
+      await clearPending(s.id);
+      set(s.id, { stage: "Already in your wardrobe", pct: 100, done: true });
+      await say(`Everything in your ${WHAT[s.mode]} is already in your wardrobe, so I didn't add it again.`);
+      await ctx.reload(); drop(s.id, 4000);
+      return;
+    }
+
+    set(s.id, { stage: `Adding ${fresh.length} item${fresh.length === 1 ? "" : "s"}…`, pct: 85 });
+    const photos = await framePhotos(s, fresh);
+    const r = await sb.rpc("rail_add_items", { p_items: fresh.map(({ photo, ...f }) => ({ ...f, source: s.mode, image_url: photo != null ? photos.get(photo) ?? null : null, wear_count: 0, last_worn: null })) });
+    if (r.error) {
+      console.error("rail_add_items", r.error);
+      set(s.id, { stage: "Couldn't save them", pct: 100, done: true, error: "failed", retry, dismiss });
+      return;
+    }
+    await clearPending(s.id); // saved: from here on, nothing may tell the person to scan again
+    set(s.id, { stage: `Added ${fresh.length} item${fresh.length === 1 ? "" : "s"}`, pct: 100, done: true });
+
+    try { if (ctx.bootstrapped) await sb.rpc("rail_plan_week"); } catch (e) { console.error("plan week", e); }
+    try {
+      await say(`Done. Added ${fresh.length} item${fresh.length === 1 ? "" : "s"} from your ${WHAT[s.mode]}: ${namesText(fresh)}${skipped ? ` (${skipped} ${skipped === 1 ? "was" : "were"} already in your wardrobe.)` : ""} You can edit them in My wardrobe.`);
+    } catch (e) { console.error("scan message", e); }
+    await ctx.reload().catch(() => undefined);
+    drop(s.id, 3500);
+  } finally { running.delete(s.id); }
+}
+
+/** `frames` (already-picked JPEGs from the in-app recorder) skips decoding a video file. Pile mode takes up to 8 photos. */
+export function startScan(opts: { mode: "video" | "pile" | "receipt"; files?: File[]; frames?: string[]; uid: string } & Ctx) {
+  const id = Date.now();
+  add({ id, label: LABEL[opts.mode], stage: "Preparing…", pct: 5 });
+  void (async () => {
+    let images: string[];
+    try {
+      const files = (opts.files ?? []).slice(0, 8);
+      if (opts.frames?.length) images = opts.frames;
+      else if (!files.length) throw new Error("nothing to scan");
+      else if (opts.mode === "video") {
+        set(id, { stage: "Picking sharp frames…", pct: 10 });
+        images = await videoFrames(files[0], (d, t) => set(id, { pct: 10 + Math.round((d / t) * 30) }));
         if (!images.length) throw new Error("no frames");
       } else {
-        images = [await fileToJpeg(opts.file, 1024)];
-        set(id, { pct: 35 });
+        images = [];
+        for (const f of files) { images.push(await fileToJpeg(f, 1024)); set(id, { pct: 10 + Math.round((images.length / files.length) * 30) }); }
       }
-      set(id, { stage: "Rail is spotting your clothes…", pct: 60 });
-      const { data, error } = await timeout(sb.functions.invoke("rail-ai", { body: { mode: opts.mode, images: images.map((d) => ({ data: d, media_type: "image/jpeg" })) } }), 60000);
-      if (error) throw error;
-      const items = (data?.items ?? []) as Found[];
-      if (!items.length) { set(id, { stage: "No clothes spotted", pct: 100, done: true }); await say("I couldn't spot any clothes in that one. Try again in better light, or snap items one by one."); await opts.reload(); drop(id, 4000); return; }
-      set(id, { stage: `Adding ${items.length} items…`, pct: 88 });
-      const since = new Date(Date.now() - 5000).toISOString();
-      const r = await sb.rpc("rail_add_items", { p_items: items.map(({ photo: _p, ...f }) => ({ ...f, source: opts.mode, wear_count: 0, last_worn: null })) });
-      if (r.error) throw r.error;
-      if (opts.bootstrapped) await sb.rpc("rail_plan_week");
-      const names = items.slice(0, 6).map((i) => i.name.toLowerCase()).join(", ");
-      await say(`Done. Added ${items.length} item${items.length === 1 ? "" : "s"} from your ${opts.mode === "video" ? "wardrobe video" : opts.mode}: ${names}${items.length > 6 ? "…" : "."}`);
-      set(id, { stage: `Added ${items.length} items`, pct: 100, done: true });
-      await opts.reload();
-      drop(id, 3500);
-      // Product photos are not generated automatically (image generation costs AI credits).
     } catch (e) {
-      console.error("scan failed", e);
-      set(id, { stage: "Couldn't read that", pct: 100, done: true, error: "failed" });
-      await say(opts.mode === "video" ? "That video wouldn't open on my side. Try a shorter clip (10–20 seconds), or snap a few items instead." : "I couldn't read that photo. Try again with better light.");
-      await opts.reload();
-      drop(id, 5000);
+      console.error("scan prepare", e);
+      set(id, { stage: opts.mode === "video" ? "Couldn't open that video" : "Couldn't open that photo", pct: 100, done: true, error: "failed", dismiss: () => remove(id) });
+      try { await say(opts.mode === "video" ? "That video wouldn't open on my side. Try a shorter clip (10–20 seconds), or film it in the app." : "I couldn't open that photo. Try another one."); } catch { /* message is a nice-to-have */ }
+      return;
     }
+    const s: PendingScan = { id, uid: opts.uid, mode: opts.mode, images, startedAt: id };
+    await savePending(s);
+    set(id, { pct: 40 });
+    await runScan(s, opts);
   })();
   return id;
+}
+
+/** On app open: finish scans that were interrupted (app closed, reloaded, or killed in the background). */
+export async function resumeScans(uid: string, ctx: Ctx) {
+  for (const s of await pendingFor(uid)) {
+    if (running.has(s.id) || jobs.some((j) => j.id === s.id)) continue;
+    add({ id: s.id, label: `Finishing your ${WHAT[s.mode]}`, stage: "Picking up where Rail left off…", pct: 40 });
+    void runScan(s, ctx);
+  }
 }
