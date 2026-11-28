@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
+import { fileToJpeg as toJpegFile } from "../components/CameraCapture";
 import { ClothSvg, clothType } from "../components/Cloth";
 import { Icon } from "../components/Icons";
 import { useRail } from "../store";
 import { sb } from "../supabase";
 import type { Category } from "../types";
 
-type Mode = "item" | "pile" | "receipt" | "video";
+export type Mode = "item" | "pile" | "receipt" | "video";
 type Found = { name: string; category: Category; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean; keep: boolean };
 const HINT: Record<Mode, string> = {
   item: "Snap one piece of clothing. Rail tags the type, colour and size.",
@@ -14,13 +15,7 @@ const HINT: Record<Mode, string> = {
   video: "Film a slow 10–30 second sweep of your wardrobe.",
 };
 
-async function fileToJpeg(file: Blob, max = 1024): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    return drawToJpeg(img, img.naturalWidth, img.naturalHeight, max);
-  } finally { URL.revokeObjectURL(url); }
-}
+const fileToJpeg = (f: Blob) => toJpegFile(f, 1024);
 function drawToJpeg(src: CanvasImageSource, w: number, h: number, max: number) {
   const s = Math.min(1, max / Math.max(w, h));
   const c = document.createElement("canvas"); c.width = Math.round(w * s); c.height = Math.round(h * s);
@@ -43,9 +38,9 @@ async function videoFrames(file: Blob, n = 6): Promise<string[]> {
   return out;
 }
 
-export default function AddClothes({ onClose }: { onClose: () => void }) {
+export default function AddClothes({ onClose, initialMode = "item", onAdded }: { onClose: () => void; initialMode?: Mode; onAdded?: (n: number) => void }) {
   const { profile, reload, toast } = useRail();
-  const [mode, setMode] = useState<Mode>("item");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [busy, setBusy] = useState(false);
   const [found, setFound] = useState<Found[] | null>(null);
   const [demo, setDemo] = useState(false);
@@ -81,11 +76,20 @@ export default function AddClothes({ onClose }: { onClose: () => void }) {
       const up = await sb.storage.from("items").upload(path, bytes, { contentType: "image/jpeg" });
       if (!up.error) image_url = sb.storage.from("items").getPublicUrl(path).data.publicUrl;
     }
+    const since = new Date(Date.now() - 5000).toISOString();
     const { error } = await sb.rpc("rail_add_items", { p_items: keep.map(({ keep: _k, ...f }) => ({ ...f, source: mode, image_url, wear_count: 0, last_worn: null })) });
     if (error) { toast("Couldn't add them", error.message); setBusy(false); return; }
-    await sb.rpc("rail_plan_week");
+    if (profile?.bootstrapped) await sb.rpc("rail_plan_week");
     await reload();
-    toast(`Added ${keep.length} item${keep.length > 1 ? "s" : ""} ✓`, "Rail re-planned your week");
+    if (!image_url) {
+      // Find the real shop photo for each new item in the background (needs the AI key).
+      void sb.from("items").select("id").eq("owner", profile!.id).eq("source", mode).gte("created_at", since).then(({ data }) => {
+        const ids = (data ?? []).map((r: { id: string }) => r.id);
+        if (ids.length) void sb.functions.invoke("rail-ai", { body: { mode: "image", item_ids: ids } }).then(() => reload());
+      });
+    }
+    if (onAdded) onAdded(keep.length);
+    else toast(`Added ${keep.length} item${keep.length > 1 ? "s" : ""}`, "Rail re-planned your week");
     onClose();
   };
 
@@ -132,7 +136,7 @@ export default function AddClothes({ onClose }: { onClose: () => void }) {
           </div>
           <div style={{ padding: "10px 18px calc(16px + var(--sab))", display: "flex", gap: 10, borderTop: "1px solid var(--line)" }}>
             <button className="btn g" style={{ height: 54 }} onClick={() => { setFound(null); setPhoto(null); }}>Retake</button>
-            <button className="btn l big" style={{ flex: 1 }} disabled={busy || !found.some((f) => f.keep)} onClick={() => void save()}>{busy ? <span className="spin" /> : `Add ${found.filter((f) => f.keep).length} to wardrobe`}</button>
+            <button className="btn big" style={{ flex: 1 }} disabled={busy || !found.some((f) => f.keep)} onClick={() => void save()}>{busy ? <span className="spin" /> : `Add ${found.filter((f) => f.keep).length} to wardrobe`}</button>
           </div>
         </div>
       )}

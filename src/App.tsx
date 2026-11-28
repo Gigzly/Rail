@@ -8,13 +8,13 @@ import BuySell from "./screens/BuySell";
 import Friends from "./screens/Friends";
 import ChatHome, { MenuFooter } from "./screens/ChatHome";
 import { OpenThread } from "./screens/Messages";
-import Onboarding from "./screens/Onboarding";
 import Wardrobe from "./screens/Wardrobe";
 
 function Shell() {
   const { loaded, profile, tab } = useRail();
   if (!loaded) return <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>;
-  if (!profile?.bootstrapped) return <><Onboarding /><Toasts /></>;
+  if (!profile) return <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>;
+  if (!profile.bootstrapped) return <><ChatHome /><Toasts /></>;
   return (
     <>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }} data-tab={tab}>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Logo } from "../components/Icons";
 import { useRail } from "../store";
 import { ago, sb, timeStr } from "../supabase";
@@ -14,7 +14,18 @@ export function Pic({ t, size = 48 }: { t: Thread; size?: number }) {
 }
 
 /** The conversation itself, with Rail's tap-to-approve buttons. */
-export function ChatLog({ t, onScrollDir }: { t: Thread; onScrollDir?: (down: boolean) => void }) {
+export function Typing() {
+  return <div className="bub typing" aria-label="Rail is typing"><i /><i /><i /></div>;
+}
+
+/** Message text, or a photo when the body is "[img]<url> caption". */
+function Body({ text }: { text: string }) {
+  const m = text.match(/^\[img\](\S+)\s?([\s\S]*)$/);
+  if (!m) return <>{text}</>;
+  return <><img className="bubImg" src={m[1]} alt="" />{m[2] && <div style={{ marginTop: 6 }}>{m[2]}</div>}</>;
+}
+
+export function ChatLog({ t, onScrollDir, after, padTop }: { t: Thread | undefined; onScrollDir?: (down: boolean) => void; after?: ReactNode; padTop?: number }) {
   const { messages, approvals, respond, reload } = useRail();
   const [busy, setBusy] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -30,22 +41,26 @@ export function ChatLog({ t, onScrollDir }: { t: Thread; onScrollDir?: (down: bo
     onScrollDir(dy > 0);
     lastY.current = y;
   };
-  const msgs = messages.filter((m) => m.thread_id === t.id);
-  useEffect(() => { auto.current = Date.now() + 400; end.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
-  useEffect(() => { if (t.unread) void sb.rpc("rail_read_thread", { p_thread: t.id }).then(() => reload()); }, [t.id, t.unread, reload]);
+  const msgs = t ? messages.filter((m) => m.thread_id === t.id) : [];
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    auto.current = Date.now() + 500;
+    const el = box.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: msgs.length > 1 ? "smooth" : "auto" });
+  }, [msgs.length, !!after]);
+  useEffect(() => { if (t?.unread) void sb.rpc("rail_read_thread", { p_thread: t.id }).then(() => reload()); }, [t?.id, t?.unread, reload]);
   const tap = async (approval: string, decision: string) => { setBusy(approval + decision); await respond(approval, decision); setBusy(null); };
-  const peerLabel = t.kind === "buyer" ? t.title.split(" · ")[0] : t.title;
+  const peerLabel = !t ? "" : t.kind === "buyer" ? t.title.split(" · ")[0] : t.title;
   return (
-    <div className="chat" onScroll={onScroll}>
+    <div className="chat" ref={box} onScroll={onScroll} style={padTop ? { paddingTop: padTop + 10 } : undefined}>
       {msgs.map((m) => {
         const mine = m.sender === "me";
-        const onBehalf = m.sender === "rail" && t.kind !== "rail";
+        const onBehalf = m.sender === "rail" && t!.kind !== "rail";
         return (
           <div key={m.id} style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: mine || onBehalf ? "flex-end" : "flex-start" }}>
             {onBehalf && <div className="who">Rail · on your behalf</div>}
-            {m.sender === "peer" && t.kind !== "rail" && <div className="who">{peerLabel}</div>}
+            {m.sender === "peer" && t!.kind !== "rail" && <div className="who">{peerLabel}</div>}
             <div className={"bub" + (mine ? " mine" : "") + (onBehalf ? " onbehalf" : "")} style={onBehalf ? { alignSelf: "flex-end" } : undefined}>
-              {m.body}<small>{timeStr(m.created_at)}</small>
+              <Body text={m.body} /><small>{timeStr(m.created_at)}</small>
             </div>
             {m.actions && m.actions.length > 0 && (() => {
               const ap = approvals.find((a) => a.id === m.actions![0].approval_id);
@@ -57,14 +72,15 @@ export function ChatLog({ t, onScrollDir }: { t: Thread; onScrollDir?: (down: bo
                       {busy === a.approval_id + a.decision ? "…" : a.label}
                     </button>
                   ))}
-                  {done && ap && <span className="t2" style={{ alignSelf: "center", fontSize: 12 }}>{ap.status === "declined" ? "Declined" : "✓ Done"}</span>}
+                  {done && ap && <span className="t2" style={{ alignSelf: "center", fontSize: 12 }}>{ap.status === "declined" ? "Declined" : "Done"}</span>}
                 </div>
               );
             })()}
           </div>
         );
       })}
-      <div ref={end} />
+      {after}
+      <div ref={end} style={{ height: 1, flex: "none" }} />
     </div>
   );
 }
@@ -77,6 +93,26 @@ export function useSend(t: Thread | undefined) {
     if (error) toast("Couldn't send", error.message);
     await reload();
   };
+}
+
+/** Send to Rail: post the message, then let the AI (or keyword fallback) reply and act. */
+export function useAskRail() {
+  const { reload, toast } = useRail();
+  const [thinking, setThinking] = useState(false);
+  const ask = async (body: string) => {
+    const text = body.trim(); if (!text) return;
+    const { error } = await sb.rpc("rail_ob", { p_sender: "me", p_body: text });
+    if (error) { toast("Couldn't send", error.message); return; }
+    await reload();
+    setThinking(true);
+    try {
+      const r = await sb.functions.invoke("rail-chat", { body: { text } });
+      if (r.error) throw r.error;
+    } catch {
+      await sb.rpc("rail_reply", { p_body: text });
+    } finally { setThinking(false); await reload(); }
+  };
+  return { ask, thinking };
 }
 
 /** Full-screen chat with a friend or a buyer. */

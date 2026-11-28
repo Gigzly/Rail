@@ -24,7 +24,7 @@ function AddFriend({ onClose }: { onClose: () => void }) {
       <div className="card"><div className="t2">Your code</div><div style={{ font: "800 26px Inter", letterSpacing: ".1em" }}>{profile?.friend_code}</div><div className="t2">Share it so friends can add you.</div></div>
       <label className="field"><span>Friend's code</span><input className="inp" id="code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="e.g. 7F3K2A" maxLength={8} /></label>
       {err && <div className="err">{err}</div>}
-      <button className="btn l big" disabled={code.length < 4} onClick={() => void add()}>Add friend</button>
+      <button className="btn big" disabled={code.length < 4} onClick={() => void add()}>Add friend</button>
     </Sheet>
   );
 }
@@ -46,7 +46,7 @@ function BorrowSheet({ item, onClose }: { item: Item; onClose: () => void }) {
         <div><div style={{ font: "800 22px/1.15 Inter" }}>{item.name}</div><div className="t2">{owner?.name}'s · {[item.size, item.color_name].filter(Boolean).join(" · ")}</div>
           {item.last_worn && <span className="chip ok" style={{ marginTop: 8 }}>Not worn in {monthsSince(item.last_worn)} mo</span>}</div>
       </div>
-      <button className="btn l big" disabled={asked || item.status !== "owned"} onClick={() => void ask()}>{asked ? "Already asked" : item.status !== "owned" ? "Lent out right now" : `Ask ${owner?.name} to borrow it`}</button>
+      <button className="btn big" disabled={asked || item.status !== "owned"} onClick={() => void ask()}>{asked ? "Already asked" : item.status !== "owned" ? "Lent out right now" : `Ask ${owner?.name} to borrow it`}</button>
       <div className="t2" style={{ textAlign: "center" }}>Rail sends the message, books the pickup and reminds you to give it back.</div>
     </Sheet>
   );

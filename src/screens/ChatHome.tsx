@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "../components/Avatar";
 import { Icon, Logo } from "../components/Icons";
 import { Bell, Me, NoticeSheet } from "../components/ui";
@@ -7,7 +7,8 @@ import { dayName, sameDay, sb, timeStr } from "../supabase";
 import type { RailEvent } from "../types";
 import AddClothes from "./AddClothes";
 import { AddEvent } from "./Home";
-import { ChatLog, useSend } from "./Messages";
+import { ChatLog, Typing, useAskRail } from "./Messages";
+import { OnboardAsk, STEPS, welcome } from "./Onboard";
 import Settings from "./Settings";
 
 /** Avatar wearing the outfit for the chosen day, with a tiny day picker. */
@@ -46,7 +47,7 @@ function OutfitOfTheDay() {
   return (
     <div style={{ padding: "0 14px 10px", flex: "none" }}>
       <div className="card row" style={{ gap: 12, padding: 12, alignItems: "stretch", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
-        <Avatar w={78} h={124} rain={ev?.rain} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />
+        <Avatar w={78} h={124} rain={ev?.rain} photo={profile!.avatar_mode === "photo" ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
           <div className="row" style={{ gap: 4 }}>
             {days.map((d) => (
@@ -60,10 +61,10 @@ function OutfitOfTheDay() {
           {ev ? <>
             <div className="t1" style={{ fontSize: 14 }}>{ev.title} · {timeStr(ev.starts_at)} <span className="t2">{ev.wx} {ev.temp}°</span></div>
             {ev.status === "gap"
-              ? <div className="t2" style={{ color: "var(--warn)", fontWeight: 600 }}>Rain and no jacket. Rail's sorting it below 👇</div>
+              ? <div className="t2" style={{ color: "var(--warn)", fontWeight: 600 }}>Rain and no jacket. Rail's sorting it below.</div>
               : <div className="t2" style={{ color: "var(--ink)" }}>{pieces.map((p) => p!.name).join(" · ") || "Add clothes so Rail can dress you"}</div>}
             <div className="row" style={{ gap: 6, marginTop: "auto" }}>
-              {ev.status === "sorted" && <span className="chip ok" style={{ height: 28 }}>✓ Sorted</span>}
+              {ev.status === "sorted" && <span className="chip ok" style={{ height: 28 }}>Sorted</span>}
               {pieces.length > 0 && <button className="btn g s" style={{ height: 30 }} onClick={() => void wore()}>Wore it</button>}
               <button className="btn g s" style={{ height: 30 }} onClick={() => void swap()}>Swap</button>
             </div>
@@ -81,61 +82,88 @@ function OutfitOfTheDay() {
 const MENU: [ "wardrobe" | "sell" | "friends", string, string][] = [["wardrobe", "hanger", "My wardrobe"], ["sell", "tag", "Buy & Sell"], ["friends", "users", "Friends"]];
 
 /** Footer menu: My wardrobe · Buy & Sell · Friends · Home → (back to the chat). */
-export function MenuFooter({ active, onHome }: { active: string; onHome?: () => void }) {
+export function MenuFooter({ active, onHome, anim }: { active: string; onHome?: () => void; anim?: "in" | "out" }) {
   const { setTab, setOpenThread, threads, needsYou } = useRail();
   const badge: Record<string, number> = {
     sell: needsYou.filter((a) => a.kind === "offer" || a.kind === "lend").length + threads.filter((t) => t.kind === "buyer" && t.unread).length,
     friends: threads.filter((t) => t.kind === "friend" && t.unread).length,
   };
   return (
-    <nav className="tabbar menuUp">
+    <nav className={"tabbar" + (anim ? " sw-" + anim : "")}>
       {MENU.map(([k, icon, label]) => (
         <button key={k} className={"tab" + (active === k ? " on" : "")} onClick={() => { setOpenThread(null); setTab(k); }} aria-label={label}>
           <Icon name={icon} /><span>{label}</span>{!!badge[k] && <span className="badge">{badge[k]}</span>}
         </button>
       ))}
-      <button className={"tab" + (active === "chat" ? " on" : "")} onClick={() => { setOpenThread(null); setTab("chat"); onHome?.(); }} aria-label="Home">
-        <span style={{ display: "flex", alignItems: "center" }}><Icon name="home" /><Icon name="arrow" size={18} /></span><span>Home</span>
+      <button className={"tab home" + (active === "chat" ? " on" : "")} onClick={() => { setOpenThread(null); setTab("chat"); onHome?.(); }} aria-label="Home">
+        <span className="homeIc"><Icon name="home" /><Icon name="arrow" size={16} /></span><span>Home</span>
       </button>
     </nav>
   );
 }
 
 export default function ChatHome() {
-  const { threads, profile } = useRail();
+  const { threads, profile, messages, reload } = useRail();
   const rail = threads.find((t) => t.kind === "rail");
-  const send = useSend(rail);
+  const { ask, thinking } = useAskRail();
+  const [obTyping, setObTyping] = useState(false);
   const [text, setText] = useState("");
-  const [menu, setMenu] = useState(false);
+  const [phase, setPhase] = useState<"bar" | "toMenu" | "menu" | "toBar">("bar");
   const [bell, setBell] = useState(false);
   const [settings, setSettings] = useState(false);
   const [camera, setCamera] = useState(false);
   const [hideTop, setHideTop] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
+  const [topH, setTopH] = useState(0);
   const others = threads.filter((t) => t.kind !== "rail" && t.unread).length;
+  const onboarding = !!profile && !profile.bootstrapped;
+  const posted = useRef(false);
+
+  useLayoutEffect(() => {
+    const el = topRef.current; if (!el) return;
+    const ro = new ResizeObserver(() => setTopH(el.offsetHeight));
+    ro.observe(el); setTopH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, []);
+
+  // First open after sign-up: Rail says hello and starts the setup chat.
+  useEffect(() => {
+    if (!onboarding || posted.current || profile!.onboard_step !== 0) return;
+    const has = rail && messages.some((m) => m.thread_id === rail.id);
+    if (has) return;
+    posted.current = true;
+    void sb.rpc("rail_ob", { p_sender: "rail", p_body: welcome(profile!.name) }).then(() => reload());
+  }, [onboarding, rail, messages, profile, reload]);
+
+  const openMenu = () => { setPhase("toMenu"); window.setTimeout(() => setPhase("menu"), 200); };
+  const closeMenu = () => { setPhase("toBar"); window.setTimeout(() => setPhase("bar"), 200); };
+  const step = profile ? STEPS[Math.min(profile.onboard_step, STEPS.length - 1)] : "welcome";
 
   return (
-    <>
-      <div className={"topbar" + (hideTop ? " hide" : "")}>
-      <div className="hdr" style={{ paddingBottom: 10 }}>
-        <h1><Logo />Rail</h1>
-        <div className="acts"><Bell onOpen={() => setBell(true)} /><button onClick={() => setSettings(true)} aria-label="Settings"><Me /></button></div>
+    <div className="chatWrap">
+      <div className={"topbar" + (hideTop ? " hide" : "")} ref={topRef}>
+        <div className="hdr">
+          <h1><span className="logoTile"><Logo size={18} /></span>Rail</h1>
+          <div className="acts">{!onboarding && <Bell onOpen={() => setBell(true)} />}<button onClick={() => setSettings(true)} aria-label="Profile"><Me /></button></div>
+        </div>
+        {onboarding ? <div className="obProg"><i style={{ width: `${Math.round((profile!.onboard_step / (STEPS.length - 1)) * 100)}%` }} /></div> : profile && <OutfitOfTheDay />}
       </div>
-      {profile && <OutfitOfTheDay />}
-      </div>
-      {rail ? <ChatLog t={rail} onScrollDir={setHideTop} /> : <div className="chat" />}
-      {menu ? (
-        <MenuFooter active="chat" onHome={() => setMenu(false)} />
+      <div className="satCover" />
+      <ChatLog t={rail} onScrollDir={setHideTop} padTop={topH}
+        after={<>{(thinking || obTyping) && <Typing />}{onboarding && rail && !obTyping && <OnboardAsk key={step} setTyping={setObTyping} />}</>} />
+      {phase === "menu" || phase === "toBar" ? (
+        <MenuFooter active="chat" anim={phase === "toBar" ? "out" : "in"} onHome={closeMenu} />
       ) : (
-        <form className="inbar slideIn" onSubmit={(e) => { e.preventDefault(); const b = text; setText(""); void send(b); }}>
-          <button type="button" className="ib" aria-label="Add clothes with camera" onClick={() => setCamera(true)}><Icon name="camera" /></button>
-          <input id="msg" placeholder="Tell Rail what you need…" value={text} onChange={(e) => setText(e.target.value)} />
-          {text.trim() && <button className="ib l" type="submit" aria-label="Send"><Icon name="send" /></button>}
-          <button type="button" className="ib dk" aria-label="Menu" onClick={() => setMenu(true)}><Icon name="menu" />{others > 0 && <span className="badge">{others}</span>}</button>
+        <form className={"inbar" + (phase === "toMenu" ? " sw-out" : " sw-in")} onSubmit={(e) => { e.preventDefault(); const b = text; setText(""); void ask(b); }}>
+          {!onboarding && <button type="button" className="ib" aria-label="Add clothes with camera" onClick={() => setCamera(true)}><Icon name="camera" /></button>}
+          <input id="msg" placeholder={onboarding ? "Ask Rail anything…" : "Message Rail…"} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" enterKeyHint="send" />
+          {text.trim() ? <button className="ib dk" type="submit" aria-label="Send"><Icon name="send" /></button>
+            : !onboarding && <button type="button" className="ib dk" aria-label="Menu" onClick={openMenu}><Icon name="menu" />{others > 0 && <span className="badge">{others}</span>}</button>}
         </form>
       )}
       {bell && <NoticeSheet onClose={() => setBell(false)} />}
       {settings && <Settings onClose={() => setSettings(false)} />}
       {camera && <AddClothes onClose={() => setCamera(false)} />}
-    </>
+    </div>
   );
 }

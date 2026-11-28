@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Logo } from "../components/Icons";
+import { Icon, Logo } from "../components/Icons";
 import { sb, SUPABASE_KEY, SUPABASE_URL } from "../supabase";
 
 export default function Auth() {
@@ -9,6 +9,7 @@ export default function Auth() {
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,6 +25,11 @@ export default function Auth() {
       }
       const { error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
       if (error) throw new Error(error.message === "Invalid login credentials" ? "Email or password is wrong." : error.message);
+      // Ask the browser to save the login (Chrome/Android). Safari/iCloud Keychain saves on form submit.
+      try {
+        const W = window as unknown as { PasswordCredential?: new (d: { id: string; password: string; name?: string }) => Credential };
+        if (W.PasswordCredential && navigator.credentials?.store) await navigator.credentials.store(new W.PasswordCredential({ id: email.trim().toLowerCase(), password, name: name || undefined }));
+      } catch { /* not supported */ }
     } catch (e) {
       setErr((e as Error).message);
     } finally { setBusy(false); }
@@ -32,17 +38,20 @@ export default function Auth() {
   return (
     <div className="scroll" style={{ paddingTop: "calc(40px + var(--sat))", gap: 18 }}>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, margin: "10px 0 8px" }}>
-        <div style={{ width: 76, height: 76, borderRadius: 22, background: "var(--accent)", display: "flex", alignItems: "center", justifyContent: "center" }}><Logo size={46} /></div>
-        <div style={{ font: "800 34px Inter", letterSpacing: "-.03em" }}>Rail</div>
+        <div className="logoTile big"><Logo size={40} /></div>
+        <div style={{ font: "700 32px Inter", letterSpacing: "-.035em" }}>Rail</div>
         <div className="t2" style={{ fontSize: 15, textAlign: "center" }}>Your wardrobe, run for you.<br />It plans, borrows, sells and buys. You just approve.</div>
       </div>
       <div className="seg"><button className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>Sign up</button><button className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>Log in</button></div>
-      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {mode === "signup" && <label className="field"><span>First name</span><input className="inp" id="name" value={name} onChange={(e) => { setName(e.target.value); setErr(null); }} autoComplete="given-name" required /></label>}
-        <label className="field"><span>Email</span><input className="inp" id="email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); setErr(null); }} autoComplete="email" required /></label>
-        <label className="field"><span>Password</span><input className="inp" id="password" type="password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(null); }} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={6} required /></label>
+      <form onSubmit={submit} method="post" action="#" autoComplete="on" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {mode === "signup" && <label className="field"><span>First name</span><input className="inp" id="name" name="name" value={name} onChange={(e) => { setName(e.target.value); setErr(null); }} autoComplete="given-name" required /></label>}
+        <label className="field"><span>Email</span><input className="inp" id="email" name="email" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(e) => { setEmail(e.target.value); setErr(null); }} autoComplete="username" required /></label>
+        <label className="field"><span>Password</span>
+          <div className="pw"><input className="inp" id="password" name="password" type={show ? "text" : "password"} value={password} onChange={(e) => { setPassword(e.target.value); setErr(null); }} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={6} required />
+            <button type="button" className="pwEye" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow((v) => !v)}><Icon name="eye" size={18} /></button></div>
+          {mode === "signup" && <span className="t2" style={{ fontWeight: 500 }}>At least 6 characters. Your phone will offer to save it.</span>}</label>
         {err && <div className="err" role="alert">{err}</div>}
-        <button className="btn l big" type="submit" disabled={busy}>{busy ? <span className="spin" /> : mode === "signup" ? "Create account" : "Log in"}</button>
+        <button className="btn big" type="submit" disabled={busy}>{busy ? <span className="spin" /> : mode === "signup" ? "Create account" : "Log in"}</button>
       </form>
     </div>
   );

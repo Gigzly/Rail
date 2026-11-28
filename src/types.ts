@@ -2,6 +2,8 @@ export type Profile = {
   id: string; name: string; skin: string; hair: string; friend_code: string; balance: number;
   autopilot: "all" | "money" | "full"; floor_pct: number; spend_limit: number;
   calendar_connected: boolean; vinted_connected: boolean; bootstrapped: boolean; is_bot: boolean;
+  sizes: { top?: string; bottom?: string; shoe?: string }; photo_url: string | null; avatar_mode: "avatar" | "photo";
+  vinted_username: string | null; card_brand: string | null; card_last4: string | null; onboard_step: number;
 };
 export type Category = "top" | "bottom" | "jacket" | "shoes" | "dress" | "other";
 export type Item = {

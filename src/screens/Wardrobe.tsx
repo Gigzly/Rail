@@ -29,7 +29,7 @@ function ItemSheet({ item, onClose }: { item: Item; onClose: () => void }) {
       </div>
       {listing && <div className="card t2">Listed on {listing.platform} for <b style={{ color: "var(--ink)" }}>{eur(listing.price)}</b>. Rail won't go below {eur(listing.floor)}.</div>}
       {item.status === "owned" && <>
-        <button className="btn l big" onClick={() => void act(() => sb.rpc("rail_mark_worn", { p_items: [item.id] }), "Logged ✓")}>Wore it today</button>
+        <button className="btn big" onClick={() => void act(() => sb.rpc("rail_mark_worn", { p_items: [item.id] }), "Logged ✓")}>Wore it today</button>
         <button className="btn big" onClick={() => void act(() => sb.rpc("rail_list_items", { p_items: [item.id] }), "Listed on Vinted ✓")}>Sell it for me</button>
         <button className="btn g big" onClick={() => void act(() => sb.from("items").update({ shareable: !item.shareable }).eq("id", item.id), item.shareable ? "Hidden from friends" : "Friends can borrow it")}>{item.shareable ? "Hide from friends" : "Let friends borrow it"}</button>
       </>}

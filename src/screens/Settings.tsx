@@ -1,34 +1,87 @@
 import { useState } from "react";
+import { AvatarSvg } from "../components/Avatar";
+import CameraCapture from "../components/CameraCapture";
+import { Icon } from "../components/Icons";
 import { Sheet, Toggle } from "../components/ui";
 import { useRail } from "../store";
 import { sb } from "../supabase";
+import { CardSheet, HAIRS, SKINS, uploadPhoto, VintedSheet } from "./Onboard";
 
+const SIZES = { top: ["XS", "S", "M", "L", "XL", "XXL"], bottom: ["W26", "W28", "W30", "W32", "W34", "W36"], shoe: ["36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46"] };
+
+/** Profile: look, sizes, connections, payment, autopilot, account. */
 export default function Settings({ onClose }: { onClose: () => void }) {
   const { profile, reload, toast } = useRail();
-  const [autopilot, setAutopilot] = useState(profile!.autopilot);
-  const [floor, setFloor] = useState(profile!.floor_pct);
-  const [limit, setLimit] = useState(profile!.spend_limit);
+  const p = profile!;
   const [perm, setPerm] = useState(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
-  const save = async (patch: Record<string, unknown>) => { const { error } = await sb.from("profiles").update(patch).eq("id", profile!.id); if (error) toast("Couldn't save", error.message); await reload(); };
+  const [sub, setSub] = useState<null | "camera" | "vinted" | "card">(null);
+  const save = async (patch: Record<string, unknown>) => { const { error } = await sb.from("profiles").update(patch).eq("id", p.id); if (error) toast("Couldn't save", error.message); await reload(); };
   const askNotify = async () => { if (typeof Notification === "undefined") return; setPerm(await Notification.requestPermission()); };
-  const copy = async () => { try { await navigator.clipboard.writeText(profile!.friend_code); toast("Copied your code"); } catch { toast("Your code is " + profile!.friend_code); } };
+  const copy = async () => { try { await navigator.clipboard.writeText(p.friend_code); toast("Copied your code"); } catch { toast("Your code is " + p.friend_code); } };
+  const sizes = p.sizes ?? {};
+
+  if (sub === "camera") return <CameraCapture title="Full-body photo" hint="Stand back so your whole body fits the outline." onClose={() => setSub(null)}
+    onCapture={(b64) => void (async () => { setSub(null); try { const url = await uploadPhoto(p.id, b64); await save({ photo_url: url, avatar_mode: "photo" }); toast("Photo updated"); } catch (e) { toast("Couldn't upload", (e as Error).message); } })()} />;
+
   return (
     <Sheet onClose={onClose}>
-      <div className="sec"><b style={{ font: "800 22px Inter" }}>Autopilot</b><span>{profile!.name}</span></div>
-      <div className="t2">How much should Rail do on its own?</div>
-      {([["all", "Ask me about everything", "Nothing happens without a tap."], ["money", "Only ask me about money", "Rail plans, lists and borrows on its own. You approve every sale and buy."], ["full", "Full autopilot", "Accepts offers at or above your lowest price, within your limits."]] as const).map(([k, t, d]) => (
-        <button key={k} className={"opt" + (autopilot === k ? " on" : "")} onClick={() => { setAutopilot(k); void save({ autopilot: k }); }}>
-          <div style={{ flex: 1 }}><div className="t1">{t}</div><div className="t2">{d}</div></div>
-        </button>
-      ))}
-      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <label className="row" style={{ justifyContent: "space-between" }}><span className="t1">Lowest I'll sell for</span><select className="inp" style={{ width: 110, height: 40 }} value={floor} onChange={(e) => { setFloor(+e.target.value); void save({ floor_pct: +e.target.value }); }}>{[60, 70, 80, 90].map((v) => <option key={v} value={v}>{v}%</option>)}</select></label>
-        <label className="row" style={{ justifyContent: "space-between" }}><span className="t1">Max spend a month</span><select className="inp" style={{ width: 110, height: 40 }} value={limit} onChange={(e) => { setLimit(+e.target.value); void save({ spend_limit: +e.target.value }); }}>{[20, 40, 60, 100].map((v) => <option key={v} value={v}>€{v}</option>)}</select></label>
-        <div className="row" style={{ justifyContent: "space-between" }}><div><div className="t1">Phone notifications</div><div className="t2">{perm === "granted" ? "On" : perm === "denied" ? "Blocked in your browser settings" : perm === "unsupported" ? "Not supported here. Add Rail to your home screen." : "Off"}</div></div>
+      <div className="row" style={{ gap: 14 }}>
+        <div className="av" style={{ width: 64, height: 86, borderRadius: 14 }}>
+          {p.avatar_mode === "photo" && p.photo_url ? <img src={p.photo_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <AvatarSvg skin={p.skin} hair={p.hair} />}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}><b className="h2">{p.name}</b><div className="t2">Friend code <b style={{ color: "var(--ink)", letterSpacing: ".06em" }}>{p.friend_code}</b> <button className="linkBtn" onClick={() => void copy()}>Copy</button></div></div>
+      </div>
+
+      <div className="grp">
+        <div className="grpT">Outfit view</div>
+        <div className="seg">
+          <button className={p.avatar_mode === "photo" ? "on" : ""} onClick={() => (p.photo_url ? void save({ avatar_mode: "photo" }) : setSub("camera"))}>My photo</button>
+          <button className={p.avatar_mode !== "photo" ? "on" : ""} onClick={() => void save({ avatar_mode: "avatar" })}>Avatar</button>
+        </div>
+        {p.avatar_mode === "photo" ? <button className="btn g s" onClick={() => setSub("camera")}><Icon name="camera" size={16} />Retake full-body photo</button> : <>
+          <div className="row" style={{ gap: 6 }}>{SKINS.map((c) => <button key={c} aria-label={"Skin " + c} className={"sw" + (p.skin === c ? " on" : "")} style={{ background: c }} onClick={() => void save({ skin: c })} />)}</div>
+          <div className="row" style={{ gap: 6 }}>{HAIRS.map((c) => <button key={c} aria-label={"Hair " + c} className={"sw" + (p.hair === c ? " on" : "")} style={{ background: c }} onClick={() => void save({ hair: c })} />)}</div>
+        </>}
+      </div>
+
+      <div className="grp">
+        <div className="grpT">Sizes</div>
+        {(["top", "bottom", "shoe"] as const).map((k) => (
+          <div key={k} className="field"><span>{{ top: "Tops", bottom: "Bottoms (waist)", shoe: "Shoes (EU)" }[k]}</span>
+            <div className="chips">{SIZES[k].map((v) => <button key={v} className={"chip" + (sizes[k] === v ? " on" : "")} onClick={() => void save({ sizes: { ...sizes, [k]: v } })}>{v}</button>)}</div></div>
+        ))}
+      </div>
+
+      <div className="grp">
+        <div className="grpT">Connections</div>
+        <div className="lrow"><div className="brandTile cal"><Icon name="cal" size={18} /></div><div style={{ flex: 1 }}><div className="t1">Calendar</div><div className="t2">{p.calendar_connected ? "Sample week (Google sync in beta)" : "Not connected"}</div></div>
+          <button className="btn g s" onClick={() => void save({ calendar_connected: !p.calendar_connected })}>{p.calendar_connected ? "Disconnect" : "Connect"}</button></div>
+        <div className="lrow"><div className="brandTile vin">V</div><div style={{ flex: 1 }}><div className="t1">Vinted</div><div className="t2">{p.vinted_connected ? `@${p.vinted_username ?? "connected"}` : "Not connected"}</div></div>
+          {p.vinted_connected ? <button className="btn g s" onClick={() => void save({ vinted_connected: false, vinted_username: null })}>Disconnect</button> : <button className="btn s" onClick={() => setSub("vinted")}>Connect</button>}</div>
+      </div>
+
+      <div className="grp">
+        <div className="grpT">Payment</div>
+        <div className="lrow"><div className="brandTile"><Icon name="card" size={18} /></div><div style={{ flex: 1 }}><div className="t1">{p.card_last4 ? `${p.card_brand} •••• ${p.card_last4}` : "No card"}</div><div className="t2">Only charged for purchases you approve</div></div>
+          {p.card_last4 ? <button className="btn g s" onClick={() => void save({ card_brand: null, card_last4: null })}>Remove</button> : <button className="btn s" onClick={() => setSub("card")}>Add</button>}</div>
+      </div>
+
+      <div className="grp">
+        <div className="grpT">Autopilot</div>
+        {([["all", "Ask me about everything", "Nothing happens without a tap."], ["money", "Only ask me about money", "Rail plans, lists and borrows on its own. You approve every sale and buy."], ["full", "Full autopilot", "Accepts offers at or above your lowest price, within your limits."]] as const).map(([k, t, d]) => (
+          <button key={k} className={"opt" + (p.autopilot === k ? " on" : "")} onClick={() => void save({ autopilot: k })}>
+            <div style={{ flex: 1 }}><div className="t1">{t}</div><div className="t2">{d}</div></div>
+          </button>
+        ))}
+        <label className="lrow"><span className="t1" style={{ flex: 1 }}>Lowest I'll sell for</span><select className="inp" style={{ width: 104, height: 40 }} value={p.floor_pct} onChange={(e) => void save({ floor_pct: +e.target.value })}>{[60, 70, 80, 90].map((v) => <option key={v} value={v}>{v}%</option>)}</select></label>
+        <label className="lrow"><span className="t1" style={{ flex: 1 }}>Spend without asking</span><select className="inp" style={{ width: 104, height: 40 }} value={p.spend_limit} onChange={(e) => void save({ spend_limit: +e.target.value })}>{[0, 25, 40, 50, 100].map((v) => <option key={v} value={v}>€{v}/mo</option>)}</select></label>
+        <div className="lrow"><div style={{ flex: 1 }}><div className="t1">Phone notifications</div><div className="t2">{perm === "granted" ? "On" : perm === "denied" ? "Blocked in your browser settings" : perm === "unsupported" ? "Add Rail to your home screen to get them" : "Off"}</div></div>
           <Toggle on={perm === "granted"} onChange={() => void askNotify()} label="Phone notifications" /></div>
       </div>
-      <div className="card row" style={{ justifyContent: "space-between" }}><div><div className="t2">Your friend code</div><div style={{ font: "800 22px Inter", letterSpacing: ".08em" }}>{profile!.friend_code}</div></div><button className="btn g s" onClick={() => void copy()}>Copy</button></div>
+
       <button className="btn g big" onClick={() => void sb.auth.signOut()}>Log out</button>
+      {sub === "vinted" && <VintedSheet onClose={() => setSub(null)} onDone={() => toast("Vinted connected")} />}
+      {sub === "card" && <CardSheet onClose={() => setSub(null)} onDone={(l) => toast("Card added", l)} />}
     </Sheet>
   );
 }

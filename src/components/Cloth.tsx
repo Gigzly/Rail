@@ -1,7 +1,5 @@
+import { useId } from "react";
 import type { Item } from "../types";
-
-const L = "M33 13 L43 9 Q50 15 57 9 L67 13 L83 27 L90 80 L79 82 L70 42 L70 90 Q50 93 30 90 L30 42 L21 82 L10 80 L17 27 Z";
-const TEE = "M33 14 L43 10 Q50 17 57 10 L67 14 L86 29 L78 41 L69 36 L69 90 Q50 93 31 90 L31 36 L22 41 L14 29 Z";
 
 export type ClothType = "tee" | "knit" | "overshirt" | "rain" | "bomber" | "stripe" | "jeans" | "boot" | "shoe" | "dress";
 
@@ -20,25 +18,64 @@ export function clothType(it: Pick<Item, "category" | "name" | "waterproof">): C
   }
 }
 
+/** Lighten (+) or darken (-) a hex colour. */
+function shade(hex: string, amt: number) {
+  const h = /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#888888";
+  const n = parseInt(h.slice(1), 16);
+  const f = (c: number) => Math.max(0, Math.min(255, Math.round(amt >= 0 ? c + (255 - c) * amt : c * (1 + amt))));
+  const r = f(n >> 16), g = f((n >> 8) & 255), b = f(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
+}
+const light = (hex: string) => { const n = parseInt((/^#[0-9a-f]{6}$/i.test(hex) ? hex : "#888888").slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150; };
+
+// Flat-lay garment shapes (viewBox 0 0 100 100)
+const TEE = "M36 14 Q50 21 64 14 L80 20 Q86 22 89 30 L92 40 L78 45 L74 37 L74 86 Q74 89 71 89 L29 89 Q26 89 26 86 L26 37 L22 45 L8 40 L11 30 Q14 22 20 20 Z";
+const LONG = "M37 13 Q50 20 63 13 L77 18 Q84 21 86 30 L92 79 Q92 82 89 82 L82 83 Q79 83 79 80 L73 42 L73 86 Q73 89 70 89 L30 89 Q27 89 27 86 L27 42 L21 80 Q21 83 18 83 L11 82 Q8 82 8 79 L14 30 Q16 21 23 18 Z";
+const JEANS = "M28 10 L72 10 Q74 10 74 12 L80 88 Q80 91 77 91 L58 91 Q55 91 55 88 L50 40 L45 88 Q45 91 42 91 L23 91 Q20 91 20 88 L26 12 Q26 10 28 10 Z";
+const DRESS = "M40 8 L42 8 L44 22 Q50 25 56 22 L58 8 L60 8 L61 24 Q67 30 65 40 L82 86 Q83 90 79 90 Q50 95 21 90 Q17 90 18 86 L35 40 Q33 30 39 24 Z";
+const BOOT = "M28 10 L52 10 Q55 10 55 13 L55 52 Q58 60 74 64 Q90 67 91 79 L91 84 Q91 87 88 87 L27 87 Q24 87 24 84 L24 50 Q25 30 28 10 Z";
+const SHOE = "M7 66 Q7 50 22 47 L42 44 Q52 43 59 50 Q71 55 85 57 Q95 59 95 68 L95 70 L7 70 Z";
+
 export function ClothSvg({ type, color }: { type: ClothType; color: string }) {
-  const dk = "#00000026";
+  const id = useId().replace(/:/g, "");
+  const c = /^#[0-9a-f]{6}$/i.test(color) ? color : "#888888";
+  const dk = shade(c, -0.28), lt = shade(c, 0.22), seam = light(c) ? shade(c, -0.16) : shade(c, 0.18);
+  const fill = `url(#g${id})`;
+  const defs = (
+    <defs>
+      <linearGradient id={"g" + id} x1="0" y1="0" x2="0.6" y2="1">
+        <stop offset="0" stopColor={lt} /><stop offset="0.55" stopColor={c} /><stop offset="1" stopColor={dk} />
+      </linearGradient>
+      <filter id={"s" + id} x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.6" floodColor="#000" floodOpacity="0.16" /></filter>
+    </defs>
+  );
   let s: JSX.Element;
   switch (type) {
-    case "knit": s = <><path d={L} fill={color} stroke={dk} strokeWidth={2} /><path d="M31 85 Q50 88 69 85 M43 9 Q50 18 57 9" stroke="#00000030" strokeWidth={3} fill="none" /></>; break;
-    case "overshirt": s = <><path d={L} fill={color} stroke={dk} strokeWidth={2} /><path d="M43 9 L50 20 L57 9 M50 20 L50 91" stroke="#00000040" strokeWidth={2} fill="none" /></>; break;
-    case "rain": s = <><path d="M38 12 Q50 2 62 12 L67 14 L84 28 L91 82 L79 84 L71 44 L71 92 L29 92 L29 44 L21 84 L9 82 L16 28 L33 14 Z" fill={color} stroke={dk} strokeWidth={1.5} /><path d="M50 12 L50 92" stroke="#c7d0de" strokeWidth={2} /></>; break;
-    case "bomber": s = <><path d={L} fill={color} stroke={dk} strokeWidth={2} /><rect x="30" y="83" width="40" height="8" fill="#00000035" /><path d="M50 12 L50 84" stroke="#c9b16a" strokeWidth={2.5} /></>; break;
-    case "stripe": s = <><defs><pattern id={"sp" + color.slice(1)} width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="#f3f1ea" /><rect width="10" height="4.5" fill={color} /></pattern></defs><path d={TEE} fill={`url(#sp${color.slice(1)})`} stroke={dk} strokeWidth={2} /></>; break;
-    case "jeans": s = <path d="M29 8 L71 8 L75 92 L56 92 L50 38 L44 92 L25 92 Z" fill={color} stroke={dk} strokeWidth={2} />; break;
-    case "boot": s = <path d="M30 12 L52 12 L53 56 Q57 64 78 68 Q90 70 90 81 L90 86 L28 86 Q26 50 30 12 Z" fill={color} stroke={dk} strokeWidth={1.5} />; break;
-    case "shoe": s = <><path d="M8 62 Q9 46 24 44 L46 42 Q56 42 62 50 Q76 56 88 58 Q95 61 94 70 L8 70 Z" fill={color} stroke="#00000035" strokeWidth={2} /><rect x="6" y="69" width="90" height="7" rx="2" fill="#d4d4d4" /></>; break;
-    case "dress": s = <path d="M41 8 L59 8 L60 24 Q67 32 64 42 L83 90 Q50 96 17 90 L36 42 Q33 32 40 24 Z" fill={color} stroke={dk} strokeWidth={1.5} />; break;
-    default: s = <path d={TEE} fill={color} stroke={dk} strokeWidth={2} />;
+    case "knit":
+      s = <><path d={LONG} fill={fill} /><path d="M27 84 L73 84 M8.6 77 L21.6 78 M78.4 78 L91.4 77" stroke={seam} strokeWidth={4} opacity={0.7} /><path d="M37 13 Q50 23 63 13" stroke={seam} strokeWidth={3.4} fill="none" /><path d="M33 48 Q50 52 67 48" stroke={dk} strokeWidth={0.8} opacity={0.35} fill="none" /></>; break;
+    case "overshirt":
+      s = <><path d={LONG} fill={fill} /><path d="M37 13 L44 25 L50 19 L56 25 L63 13" fill={lt} stroke={seam} strokeWidth={1} /><path d="M50 21 L50 89" stroke={seam} strokeWidth={1.3} />{[34, 46, 58, 70, 82].map((y) => <circle key={y} cx={53} cy={y} r={1.3} fill={seam} />)}<path d="M33 36 h11 v10 h-11 z" fill="none" stroke={seam} strokeWidth={1} /></>; break;
+    case "rain":
+      s = <><path d="M37 13 Q38 3 50 3 Q62 3 63 13 L77 18 Q84 21 86 30 L92 79 Q92 82 89 82 L82 83 Q79 83 79 80 L73 42 L73 90 L27 90 L27 42 L21 80 Q21 83 18 83 L11 82 Q8 82 8 79 L14 30 Q16 21 23 18 Z" fill={fill} /><path d="M41 14 Q42 7 50 7 Q58 7 59 14" fill="none" stroke={dk} strokeWidth={1.4} /><path d="M50 14 L50 90" stroke={seam} strokeWidth={1.6} /><path d="M30 56 l10 0 M60 56 l10 0" stroke={seam} strokeWidth={1.4} /><circle cx={46} cy={17} r={1} fill={seam} /><circle cx={54} cy={17} r={1} fill={seam} /></>; break;
+    case "bomber":
+      s = <><path d={LONG} fill={fill} /><path d="M27 82 L73 82 L73 88 Q73 89 72 89 L28 89 Q27 89 27 88 Z M8.5 76 L21.5 77 L21 80 Q21 83 18 83 L11 82 Q8 82 8 79 Z M78.5 77 L91.5 76 L92 79 Q92 82 89 82 L82 83 Q79 83 79 80 Z" fill={dk} opacity={0.9} /><path d="M37 13 Q50 22 63 13" stroke={dk} strokeWidth={4} fill="none" /><path d="M50 18 L50 82" stroke="#C9B27A" strokeWidth={1.4} /><path d="M66 30 l4 0" stroke={seam} strokeWidth={1.4} /></>; break;
+    case "stripe":
+      s = <><clipPath id={"c" + id}><path d={TEE} /></clipPath><path d={TEE} fill="#F4F2EC" /><g clipPath={`url(#c${id})`}>{Array.from({ length: 10 }, (_, i) => <rect key={i} x={0} y={18 + i * 7.5} width={100} height={3.6} fill={c} />)}<rect width="100" height="100" fill={`url(#g${id})`} opacity={0.25} /></g><path d="M36 14 Q50 21 64 14" stroke={c} strokeWidth={2.4} fill="none" /></>; break;
+    case "jeans":
+      s = <><path d={JEANS} fill={fill} /><path d="M26.4 17 L73.6 17" stroke={dk} strokeWidth={1.2} /><path d="M50 17 L50 38" stroke={seam} strokeWidth={1.2} /><path d="M30 20 Q34 28 42 26 M70 20 Q66 28 58 26" stroke={seam} strokeWidth={1} fill="none" /><circle cx={50} cy={13.5} r={1.4} fill="#C9B27A" /><path d="M23 86 L43 86 M57 86 L77 86" stroke={seam} strokeWidth={0.9} opacity={0.8} /></>; break;
+    case "boot":
+      s = <><path d={BOOT} fill={fill} /><path d="M24 80 L91 80 L91 84 Q91 87 88 87 L27 87 Q24 87 24 84 Z" fill={shade(c, -0.45)} /><path d="M40 14 Q38 32 41 50 L52 50 Q55 32 53 14 Z" fill={dk} opacity={0.55} /><path d="M28 10 L52 10" stroke={dk} strokeWidth={1.4} /></>; break;
+    case "shoe":
+      s = <><path d={SHOE} fill={fill} /><path d="M5 68 L96 68 Q97 74 93 76 L9 76 Q4 74 5 68 Z" fill={light(c) ? "#E7E5E2" : "#F2F1EE"} /><path d="M5 72 L96 72" stroke="#00000014" strokeWidth={1} />{[46, 51, 56].map((x, i) => <circle key={x} cx={x} cy={50 + i * 1.6} r={1.2} fill={seam} />)}<path d="M28 58 Q48 52 70 60" stroke={seam} strokeWidth={1.4} fill="none" opacity={0.7} /></>; break;
+    case "dress":
+      s = <><path d={DRESS} fill={fill} /><path d="M35 40 Q50 44 65 40" stroke={seam} strokeWidth={1} fill="none" /><path d="M40 52 Q38 70 30 88 M60 52 Q62 70 70 88" stroke={dk} strokeWidth={0.8} opacity={0.35} fill="none" /></>; break;
+    default:
+      s = <><path d={TEE} fill={fill} /><path d="M36 14 Q50 23 64 14" stroke={seam} strokeWidth={2.6} fill="none" /><path d="M26 37 L26 86 M74 37 L74 86" stroke={dk} strokeWidth={0.6} opacity={0.3} /></>;
   }
-  return <svg viewBox="0 0 100 100">{s}</svg>;
+  return <svg viewBox="0 0 100 100" aria-hidden>{defs}<g filter={`url(#s${id})`}>{s}</g></svg>;
 }
 
 export function Cloth({ item }: { item: Pick<Item, "category" | "name" | "waterproof" | "color" | "image_url"> }) {
-  if (item.image_url) return <img src={item.image_url} alt={item.name} />;
+  if (item.image_url) return <img src={item.image_url} alt={item.name} loading="lazy" />;
   return <ClothSvg type={clothType(item)} color={item.color} />;
 }

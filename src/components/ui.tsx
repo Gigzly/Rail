@@ -19,7 +19,8 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
 export function Me({ size = 40 }: { size?: number }) {
   const { profile } = useRail();
   const initials = (profile?.name ?? "?").slice(0, 2).toUpperCase();
-  return <div className="me" style={{ background: profile?.skin ?? "#E2B48C", width: size, height: size }}>{initials}</div>;
+  if (profile?.avatar_mode === "photo" && profile.photo_url) return <div className="me" style={{ width: size, height: size, overflow: "hidden" }}><img src={profile.photo_url} alt="Profile" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} /></div>;
+  return <div className="me" style={{ background: "var(--surf)", color: "var(--ink)", border: "1px solid var(--line)", width: size, height: size }}>{initials}</div>;
 }
 
 export function Header({ title, logo, right }: { title: string; logo?: boolean; right?: ReactNode }) {
@@ -99,7 +100,7 @@ export function ApprovalCard({ a }: { a: Approval }) {
         <div style={{ flex: 1, minWidth: 0 }}><div className="t1">{a.title}</div><div className="t2">{a.body}</div></div>
       </div>
       <div className="row" style={{ gap: 8 }}>
-        <button className="btn l s" style={{ flex: 1.4 }} disabled={!!busy} onClick={() => void go(primary[1])}>{busy === primary[1] ? <span className="spin" /> : primary[0]}</button>
+        <button className="btn s" style={{ flex: 1.4 }} disabled={!!busy} onClick={() => void go(primary[1])}>{busy === primary[1] ? <span className="spin" /> : primary[0]}</button>
         {secondary && <button className="btn g s" style={{ flex: 1 }} disabled={!!busy} onClick={() => void go(secondary![1])}>{busy === secondary[1] ? <span className="spin" /> : secondary[0]}</button>}
       </div>
     </div>

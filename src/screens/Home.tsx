@@ -87,7 +87,7 @@ export function AddEvent({ onClose, day }: { onClose: () => void; day: Date }) {
       <div className="row"><label className="field" style={{ flex: 1 }}><span>Day</span><input className="inp" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <label className="field" style={{ width: 130 }}><span>Time</span><input className="inp" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label></div>
       <div className="row" style={{ justifyContent: "space-between" }}><div><div className="t1">Rain forecast</div><div className="t2">Sample weather in this prototype</div></div><Toggle on={rain} onChange={setRain} label="Rain" /></div>
-      <button className="btn l big" disabled={busy || !title.trim()} onClick={() => void save()}>{busy ? <span className="spin" /> : "Add + plan outfit"}</button>
+      <button className="btn big" disabled={busy || !title.trim()} onClick={() => void save()}>{busy ? <span className="spin" /> : "Add + plan outfit"}</button>
     </Sheet>
   );
 }
