@@ -26,6 +26,7 @@ How you act:
 4. Outfits live in their plan (my_week), which is what the app shows on the outfit card. If they ask what to wear on a day that has a plan, give exactly that planned outfit, word for word from my_week. If they want something different, or the day has no plan yet, pick the outfit from their wardrobe and call set_outfit for that day in the same turn, so the card matches what you say. Never describe an outfit that isn't saved in their plan. Work out dates from today in context ("next Thursday" is the coming Thursday). If a piece is missing, call find_item for it in the same turn.
 5. If they want to sell or clear out, call sell_unworn (or list_for_sale for named items).
 6. Anything that spends money is approved by their tap on the buttons the tools post. Everything else you just do.
+7. If they ask what a friend is wearing on a day, or want to avoid clashing with a friend, call friend_outfit for that friend and day. Say what the friend is wearing; if it clashes with their own outfit (same colours or the same look), pick a swap from their wardrobe, call set_outfit for that day and tell them the new outfit.
 
 Never write "should I", "do you want me to", "I can help", "let me know" or ask for details you can infer. Never invent problems, glitches or limits. Never tell them to do something a tool can do.
 
@@ -65,6 +66,7 @@ const TOOLS: any[] = [
   { name: "list_for_sale", description: "List specific items from their wardrobe for sale on Vinted.", input_schema: { type: "object", properties: { item_ids: { type: "array", items: { type: "string" } } }, required: ["item_ids"], additionalProperties: false } },
   { name: "ask_to_borrow", description: "Ask a friend to borrow one of their items (by item id from the friends' items in context).", input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"], additionalProperties: false } },
   { name: "set_outfit", description: "Save the outfit for a day in the person's plan, so the outfit card in the app shows it. Updates that day's planned event, or creates one if the day has none. Use it whenever you choose or change an outfit.", input_schema: { type: "object", properties: { date: { type: "string", description: "The day, YYYY-MM-DD" }, item_ids: { type: "array", items: { type: "string" }, description: "Ids from my_wardrobe: at most one top (or dress), bottom, shoes and jacket" }, title: { type: "string", description: "What it's for, if the day has no plan yet, e.g. 'Thursday'" } }, required: ["date", "item_ids"], additionalProperties: false } },
+  { name: "friend_outfit", description: "See what a friend is planned to wear on a day, next to the person's own outfit that day, e.g. so they don't clash at the same event. Friends only. Then say plainly what the friend is wearing and whether it clashes (same colours or the same look); if it does, swap their piece for one from my_wardrobe with set_outfit and say the new outfit.", input_schema: { type: "object", properties: { friend: { type: "string", description: "The friend's name" }, date: { type: "string", description: "The day, YYYY-MM-DD" } }, required: ["friend", "date"], additionalProperties: false } },
   { name: "add_plan", description: "Add something to their calendar so Rail plans an outfit for it.", input_schema: { type: "object", properties: { title: { type: "string" }, starts_at: { type: "string", description: "ISO 8601 local date-time, e.g. 2026-11-29T19:30" }, rain: { type: "boolean" } }, required: ["title", "starts_at"], additionalProperties: false } },
   { name: "update_profile", description: "Save profile details the person tells you.", input_schema: { type: "object", properties: {
       sizes: { type: "object", description: "Every size they wear per type; several are fine (e.g. top [\"M\",\"L\"]). Sends the full list for a type, replacing the old one.", properties: {
@@ -84,7 +86,7 @@ async function photoForNewListing(db: any, uid: string, auth: string) {
     const { data: mk } = await admin.from("market_items").select("id,name,category,color_name,image_url").eq("id", ap.payload?.market_item_id).maybeSingle();
     if (!mk || mk.image_url) return;
     const text = `A square 1:1 second-hand marketplace product photo of a ${mk.name} (${mk.category}), front view, ${mk.category === "shoes" ? "a pair" : "laid flat or on a hanger"}, centred on a plain light background, natural light, realistic fabric. No person, no text.`;
-    const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ model: "google/gemini-3-pro-image", modalities: ["image", "text"], messages: [{ role: "user", content: [{ type: "text", text }] }] }) });
+    const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ model: "google/gemini-3.1-flash-image", modalities: ["image", "text"], messages: [{ role: "user", content: [{ type: "text", text }] }] }) });
     if (!r.ok) return;
     const img = (await r.json())?.choices?.[0]?.message?.images?.[0]?.image_url?.url as string | undefined;
     const m = img?.match(/^data:([^;]+);base64,(.*)$/); if (!m) return;
@@ -178,7 +180,8 @@ Deno.serve(async (req: Request) => {
 
   // Acting, not chatting: "I need / want / looking for <item>" goes straight to the search, which
   // posts a concrete option (yours, a friend's to borrow, or a Vinted listing) with buttons.
-  if (/\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text)) {
+  // Not for questions about what someone is wearing ("I don't want to clash with Fionn"): those go to the AI.
+  if (/\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text) && !/\b(clash|clashing|wearing|match(ing)? with)\b/i.test(text)) {
     const { data: th } = await db.from("threads").select("id").eq("owner", uid).eq("kind", "rail").maybeSingle();
     const { data: lastMsgs } = th ? await db.from("messages").select("sender,body").eq("thread_id", th.id).order("created_at", { ascending: false }).limit(6) : { data: [] as any[] };
     const recent = (lastMsgs ?? []).reverse().map((m: any) => `${m.sender === "me" ? "Them" : "Rail"}: ${String(m.body).replace(/^\[img\]\S+\s*/, "").slice(0, 200)}`).join("\n");
@@ -271,6 +274,7 @@ Deno.serve(async (req: Request) => {
         }
         return "Saved to their plan for " + date + ": " + Object.values(outfit).map((id) => (own.get(id) as any).name).join(", ") + ". The outfit card now shows it.";
       }
+      case "friend_outfit": { const r = await db.rpc("rail_friend_outfit", { p_friend: String(input.friend ?? ""), p_date: String(input.date ?? "").slice(0, 10) }); return r.error ? "Error: " + r.error.message : JSON.stringify(r.data); }
       case "add_plan": {
         const starts = new Date(String(input.starts_at)); if (isNaN(starts.getTime())) return "Error: bad date";
         const rain = !!input.rain;
