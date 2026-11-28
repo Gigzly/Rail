@@ -49,6 +49,40 @@ function clean(items: unknown): Item[] {
   }));
 }
 
+const LLM_URL = "https://rail-wardrobe.lovable.app/api/public/rail-llm";
+const VISION_MODEL = "google/gemini-3.8-flash";
+const IMAGE_MODEL = "google/gemini-3-pro-image";
+const CATALOGUE = "You catalogue clothing for a wardrobe app. Reply with JSON only: {\"items\":[{\"name\":string (short plain name with colour, e.g. 'Navy rain jacket'),\"category\":one of top|bottom|jacket|shoes|dress|other,\"color\":hex like #22324f,\"color_name\":string,\"size\":string or null,\"brand\":string or null,\"waterproof\":boolean,\"photo\":index (0-based) of the photo where the item is seen best}]}. Jumpers, shirts, tees and hoodies are tops; coats and jackets are jackets; jeans, trousers, shorts and skirts are bottoms. Only list real clothing, shoes or bags you can actually see. If nothing is visible, return {\"items\":[]}.";
+
+/** Call Lovable AI through the authenticated bridge (forwards the signed-in user's token). */
+async function lovable(auth: string, body: Record<string, unknown>) {
+  const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`lovable ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return await r.json();
+}
+
+/** Studio product shot of one item: cut out of the person's own photo when we have it, otherwise generated from the description. */
+async function productShot(auth: string, it: { name: string; brand?: string | null; color_name?: string | null; category: string }, photo?: string) {
+  const what = [it.color_name, it.brand, it.name].filter(Boolean).join(" ");
+  const content: any[] = photo
+    ? [{ type: "text", text: `From this photo, make a clean e-commerce product photo of ONLY the ${what} (${it.category}). Keep its exact colour, fabric, print, logos and details. Show it laid flat or on an invisible mannequin, front view, centred, on a pure white background, soft studio lighting. No person, no hands, no other items, no text.` },
+       { type: "image_url", image_url: { url: photo.startsWith("data:") || photo.startsWith("http") ? photo : `data:image/jpeg;base64,${photo}` } }]
+    : [{ type: "text", text: `A clean e-commerce product photo of a ${what} (${it.category}), front view, laid flat or on an invisible mannequin, centred on a pure white background, soft studio lighting, realistic fabric. No person, no text, no logos unless part of the brand.` }];
+  const data = await lovable(auth, { model: IMAGE_MODEL, modalities: ["image", "text"], messages: [{ role: "user", content }] });
+  return data?.choices?.[0]?.message?.images?.[0]?.image_url?.url as string | undefined;
+}
+
+async function saveImage(db: any, uid: string, img: string, name: string) {
+  let bytes: Uint8Array, type = "image/png";
+  if (img.startsWith("data:")) {
+    const m = img.match(/^data:([^;]+);base64,(.*)$/); if (!m) return null;
+    type = m[1]; bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+  } else { const f = await fetch(img); type = f.headers.get("content-type") ?? type; bytes = new Uint8Array(await f.arrayBuffer()); }
+  const path = `${uid}/${name}-${Date.now()}-${Math.round(Math.random() * 1e6)}.${type.includes("jpeg") ? "jpg" : "png"}`;
+  const up = await db.storage.from("items").upload(path, bytes, { contentType: type });
+  return up.error ? null : db.storage.from("items").getPublicUrl(path).data.publicUrl as string;
+}
+
 const UA = { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", Accept: "text/html,image/*,*/*" };
 async function isImage(url: string) {
   try { const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(6000) }); return r.ok && (r.headers.get("content-type") ?? "").startsWith("image/"); } catch { return false; }
@@ -96,6 +130,27 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json(); } catch { return json({ error: "Invalid request" }, 400); }
   const key = Deno.env.get("ANTHROPIC_API_KEY");
 
+  const auth = req.headers.get("Authorization") ?? "";
+  if (body.mode === "image" && !key) {
+    // Real product photos via Lovable AI: cut out of the person's photo (photos[item_id]) or generated from the description.
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+    const { data: u } = await db.auth.getUser();
+    if (!u?.user) return json({ error: "Not signed in" }, 401);
+    const photos = (body as any).photos ?? {};
+    const { data: items } = await db.from("items").select("id,name,brand,color_name,category,image_url").eq("owner", u.user.id).in("id", (body.item_ids ?? []).slice(0, 12));
+    let updated = 0;
+    const todo = (items ?? []).filter((i: any) => !i.image_url || (body as any).force);
+    for (let k = 0; k < todo.length; k += 4) {
+      await Promise.all(todo.slice(k, k + 4).map(async (i: any) => {
+        try {
+          const img = await productShot(auth, i, photos[i.id]);
+          const url = img ? await saveImage(db, u.user!.id, img, "item") : null;
+          if (url) { await db.from("items").update({ image_url: url }).eq("id", i.id); updated++; }
+        } catch (e) { console.error("product shot", i.name, e); }
+      }));
+    }
+    return json({ updated });
+  }
   if (body.mode === "image") {
     if (!key) return json({ updated: 0, demo: true });
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
@@ -117,7 +172,24 @@ Deno.serve(async (req: Request) => {
 
   const mode = ["item", "pile", "receipt", "video"].includes(body.mode ?? "") ? body.mode! : "item";
   const images = (body.images ?? []).slice(0, 8).filter((i) => i?.data && /^image\/(jpeg|png|webp)$/.test(i.media_type));
-  if (!key || images.length === 0) return json({ items: DEMO[mode], demo: true });
+  if (images.length === 0) return json({ items: [], error: "No photo received." });
+  if (!key) {
+    try {
+      const data = await lovable(auth, { model: VISION_MODEL, messages: [
+        { role: "system", content: CATALOGUE },
+        { role: "user", content: [...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.media_type};base64,${i.data}` } })), { type: "text", text: PROMPT[mode] }] },
+      ] });
+      const text = String(data?.choices?.[0]?.message?.content ?? "");
+      const m = text.match(/\{[\s\S]*\}/);
+      const parsed = m ? JSON.parse(m[0]) : { items: [] };
+      const raw = Array.isArray(parsed.items) ? parsed.items : [];
+      const items = clean(raw).map((it, k) => ({ ...it, photo: Number.isInteger(raw[k]?.photo) ? Math.max(0, Math.min(images.length - 1, raw[k].photo)) : 0 }));
+      return json({ items, demo: false, engine: "lovable" });
+    } catch (e) {
+      console.error("lovable vision", e);
+      return json({ items: [], error: "Couldn't read that right now. Try again in a moment." });
+    }
+  }
 
   const client = new Anthropic({ apiKey: key });
   try {

@@ -14,7 +14,7 @@ export type Item = {
 };
 export type RailEvent = {
   id: string; owner: string; title: string; starts_at: string; kind: string; rain: boolean; temp: number; wx: string;
-  outfit: { top?: string; bottom?: string; shoes?: string; jacket?: string }; status: "planned" | "ready" | "gap" | "sorted" | "errand";
+  outfit: { top?: string; bottom?: string; shoes?: string; jacket?: string }; status: "planned" | "ready" | "gap" | "sorted" | "errand"; look_url?: string | null; look_key?: string | null;
 };
 export type Approval = {
   id: string; owner: string; kind: "borrow" | "sell_batch" | "offer" | "buy" | "lend"; title: string; body: string;

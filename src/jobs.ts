@@ -40,7 +40,7 @@ async function videoFrames(file: Blob, n: number, onFrame: (i: number) => void):
   } finally { URL.revokeObjectURL(url); v.removeAttribute("src"); }
 }
 
-type Found = { name: string; category: string; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean };
+type Found = { name: string; category: string; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean; photo?: number };
 
 export function startScan(opts: { mode: "video" | "pile" | "receipt"; file: File; uid: string; bootstrapped: boolean; reload: () => Promise<void> }) {
   const id = Date.now();
@@ -65,19 +65,15 @@ export function startScan(opts: { mode: "video" | "pile" | "receipt"; file: File
       if (!items.length) { set(id, { stage: "No clothes spotted", pct: 100, done: true }); await say("I couldn't spot any clothes in that one. Try again in better light, or snap items one by one."); await opts.reload(); drop(id, 4000); return; }
       set(id, { stage: `Adding ${items.length} items…`, pct: 88 });
       const since = new Date(Date.now() - 5000).toISOString();
-      const r = await sb.rpc("rail_add_items", { p_items: items.map((f) => ({ ...f, source: opts.mode, wear_count: 0, last_worn: null })) });
+      const r = await sb.rpc("rail_add_items", { p_items: items.map(({ photo: _p, ...f }) => ({ ...f, source: opts.mode, wear_count: 0, last_worn: null })) });
       if (r.error) throw r.error;
       if (opts.bootstrapped) await sb.rpc("rail_plan_week");
       const names = items.slice(0, 6).map((i) => i.name.toLowerCase()).join(", ");
-      await say(`Done. Added ${items.length} item${items.length === 1 ? "" : "s"} from your ${opts.mode === "video" ? "wardrobe video" : opts.mode}: ${names}${items.length > 6 ? "…" : "."}${data?.demo ? " (Demo scan: the AI key isn't set yet, so these are example items.)" : ""} You can edit them in My wardrobe.`);
+      await say(`Done. Added ${items.length} item${items.length === 1 ? "" : "s"} from your ${opts.mode === "video" ? "wardrobe video" : opts.mode}: ${names}${items.length > 6 ? "…" : "."}`);
       set(id, { stage: `Added ${items.length} items`, pct: 100, done: true });
       await opts.reload();
       drop(id, 3500);
-      // Look up real shop photos for the new items (needs the AI key).
-      void sb.from("items").select("id").eq("owner", opts.uid).eq("source", opts.mode).gte("created_at", since).then(({ data: rows }) => {
-        const ids = (rows ?? []).map((x: { id: string }) => x.id);
-        if (ids.length) void sb.functions.invoke("rail-ai", { body: { mode: "image", item_ids: ids } }).then(() => opts.reload());
-      });
+      // Product photos are not generated automatically (image generation costs AI credits).
     } catch (e) {
       console.error("scan failed", e);
       set(id, { stage: "Couldn't read that", pct: 100, done: true, error: "failed" });

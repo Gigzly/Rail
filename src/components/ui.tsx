@@ -26,11 +26,21 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
   );
 }
 
+const TINTS = ["#EEF2FF", "#ECFDF5", "#FEF3C7", "#FCE7F3", "#E0F2FE", "#F3E8FF"];
+const INKS = ["#4338CA", "#047857", "#B45309", "#BE185D", "#0369A1", "#7E22CE"];
+/** A person's profile picture: their own photo if they've added one, otherwise their initials. */
+export function PersonPic({ p, size = 44, ring }: { p: { id?: string; name: string; photo_url?: string | null } | null | undefined; size?: number; ring?: boolean }) {
+  const st: React.CSSProperties = { width: size, height: size, fontSize: Math.round(size * 0.36), outline: ring ? "2.5px solid var(--ink)" : undefined, outlineOffset: 2 };
+  if (p?.photo_url) return <div className="pp" style={{ ...st, overflow: "hidden", background: "var(--surf)" }}><img src={p.photo_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 12%" }} /></div>;
+  const h = [...(p?.id ?? p?.name ?? "?")].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length;
+  return <div className="pp" style={{ ...st, background: TINTS[h], color: INKS[h] }}>{(p?.name ?? "?").slice(0, 1).toUpperCase()}</div>;
+}
+
 export function Me({ size = 40 }: { size?: number }) {
   const { profile } = useRail();
   const initials = (profile?.name ?? "?").slice(0, 2).toUpperCase();
-  if (profile?.avatar_mode === "photo" && profile.photo_url) return <div className="me" style={{ width: size, height: size, overflow: "hidden" }}><img src={profile.photo_url} alt="Profile" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} /></div>;
-  return <div className="me" style={{ background: "var(--surf)", color: "var(--ink)", border: "1px solid var(--line)", width: size, height: size }}>{initials}</div>;
+  void initials;
+  return <PersonPic p={profile} size={size} />;
 }
 
 export function Header({ title, logo, right }: { title: string; logo?: boolean; right?: ReactNode }) {

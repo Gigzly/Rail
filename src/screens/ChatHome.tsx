@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "../components/Avatar";
 import { Icon, Logo } from "../components/Icons";
-import { Bell, Me, NoticeSheet } from "../components/ui";
+import { Bell, Me, NoticeSheet, Portal, Sheet } from "../components/ui";
 import { useRail } from "../store";
 import { dayName, sameDay, sb, timeStr } from "../supabase";
 import type { RailEvent } from "../types";
@@ -37,6 +37,24 @@ function OutfitOfTheDay() {
     await sb.from("events").update({ outfit }).eq("id", ev.id);
     await reload();
   };
+  // AI try-on: the person's own photo wearing this outfit (Lovable AI image model).
+  const usePhoto = profile!.avatar_mode === "photo" && !!profile!.photo_url;
+  const lookKey = ev ? `${profile!.photo_url}|${["jacket", "top", "bottom", "shoes"].map((k) => (ev.outfit as Record<string, string | undefined>)[k]).filter(Boolean).join(",")}` : "";
+  const look = ev && ev.look_url && ev.look_key === lookKey ? ev.look_url : null;
+  const [styling, setStyling] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  const tryOn = async () => {
+    if (!ev || styling) return;
+    setStyling(true);
+    try {
+      const { data, error } = await sb.functions.invoke("rail-tryon", { body: { event_id: ev.id, force: !!look } });
+      if (error || !data?.url) {
+        let msg = "Try again in a moment.";
+        try { msg = (await (error as { context?: Response })?.context?.json())?.error ?? data?.error ?? msg; } catch { /* keep default */ }
+        toast("Couldn't style that one", msg);
+      } else { await reload(); setZoom(true); }
+    } finally { setStyling(false); }
+  };
   const wore = async () => {
     const ids = pieces.filter((p) => p!.owner === profile!.id).map((p) => p!.id);
     await sb.rpc("rail_mark_worn", { p_items: ids });
@@ -47,7 +65,12 @@ function OutfitOfTheDay() {
   return (
     <div style={{ padding: "0 14px 10px", flex: "none" }}>
       <div className="card row" style={{ gap: 10, padding: 10, alignItems: "stretch", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
-        <Avatar w={64} h={100} rain={ev?.rain} photo={profile!.avatar_mode === "photo" ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />
+        <button className="lookBtn" onClick={() => (look ? setZoom(true) : usePhoto && pieces.length ? void tryOn() : undefined)} aria-label={look ? "See your look" : "Try this outfit on"} style={{ position: "relative", flex: "none" }}>
+          {look ? <div className="av photo" style={{ width: 64, height: 100 }}><img src={look} alt="You in this outfit" /></div>
+            : <Avatar w={64} h={100} rain={ev?.rain} photo={usePhoto ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}
+          {styling && <div className="lookBusy"><span className="spin" /></div>}
+          {usePhoto && pieces.length > 0 && !styling && <span className="lookTag">{look ? "View" : "Try on"}</span>}
+        </button>
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
           <div className="row" style={{ gap: 4 }}>
             {days.map((d) => (
@@ -75,6 +98,14 @@ function OutfitOfTheDay() {
         </div>
       </div>
       {adding && <AddEvent onClose={() => setAdding(false)} day={day} />}
+      {zoom && look && <Portal><div className="lightbox" onClick={() => setZoom(false)}>
+        <img src={look} alt="You in this outfit" />
+        <div className="row" style={{ gap: 8 }} onClick={(e) => e.stopPropagation()}>
+          <button className="btn g" onClick={() => setZoom(false)}>Close</button>
+          <button className="btn l" disabled={styling} onClick={() => void tryOn()}>{styling ? <span className="spin" /> : "Restyle"}</button>
+        </div>
+        <div className="note" style={{ color: "#aaa" }}>AI preview made from your photo. Colours and fit are approximate.</div>
+      </div></Portal>}
     </div>
   );
 }
@@ -112,6 +143,7 @@ export default function ChatHome() {
   const [bell, setBell] = useState(false);
   const [settings, setSettings] = useState(false);
   const [camera, setCamera] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [hideTop, setHideTop] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
   const [topH, setTopH] = useState(0);
@@ -144,7 +176,7 @@ export default function ChatHome() {
       <div className={"topbar" + (hideTop ? " hide" : "")} ref={topRef}>
         <div className="hdr">
           <h1><span className="logoTile"><Logo size={18} /></span>Rail</h1>
-          <div className="acts">{!onboarding && <Bell onOpen={() => setBell(true)} />}<button onClick={() => setSettings(true)} aria-label="Profile"><Me /></button></div>
+          <div className="acts">{!onboarding && <button className="ib" aria-label="Clear chat" onClick={() => setClearing(true)}><Icon name="trash" /></button>}{!onboarding && <Bell onOpen={() => setBell(true)} />}<button onClick={() => setSettings(true)} aria-label="Profile"><Me /></button></div>
         </div>
         {onboarding ? <div className="obProg"><i style={{ width: `${Math.round((profile!.onboard_step / (STEPS.length - 1)) * 100)}%` }} /></div> : profile && <OutfitOfTheDay />}
       </div>
@@ -162,6 +194,12 @@ export default function ChatHome() {
         </form>
       )}
       {bell && <NoticeSheet onClose={() => setBell(false)} />}
+      {clearing && <Sheet onClose={() => setClearing(false)}>
+        <b className="h2">Clear this chat?</b>
+        <div className="t2">Your messages with Rail are deleted. Your wardrobe, plans, friends and anything waiting for your OK stay as they are.</div>
+        <button className="btn big" style={{ background: "var(--bad)" }} onClick={() => void (async () => { await sb.rpc("rail_clear_chat"); setClearing(false); await reload(); })()}>Clear chat</button>
+        <button className="btn g big" onClick={() => setClearing(false)}>Cancel</button>
+      </Sheet>}
       {settings && <Settings onClose={() => setSettings(false)} />}
       {camera && <AddClothes onClose={() => setCamera(false)} />}
     </div>

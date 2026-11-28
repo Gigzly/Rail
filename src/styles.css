@@ -227,3 +227,11 @@ a{color:inherit}
 .jobTrack{height:4px;border-radius:2px;background:rgba(255,255,255,.14);margin-top:8px;overflow:hidden}
 .jobTrack i{display:block;height:100%;background:var(--accent);border-radius:2px;transition:width .5s var(--ease)}
 .job.done .jobTrack i{background:#5FA35A}.job.bad .jobTrack i{background:#E5484D}
+.lookBtn{border-radius:14px}
+.lookBusy{position:absolute;inset:0;border-radius:14px;background:rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;z-index:4}
+.lookTag{position:absolute;left:50%;bottom:5px;transform:translateX(-50%);z-index:4;font:600 10px Inter;padding:3px 8px;border-radius:999px;background:rgba(12,12,13,.82);color:#fff;white-space:nowrap}
+.lightbox{position:absolute;inset:0;z-index:50;background:rgba(10,10,12,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:calc(20px + var(--sat)) 20px calc(24px + var(--sab));animation:fade .2s}
+.lightbox img{max-width:100%;max-height:72dvh;border-radius:20px;object-fit:contain;background:#1a1a1c}
+.it img{object-fit:contain;background:#fff;padding:4px}
+.th img{object-fit:contain;background:#fff}
+.pick img{width:62%;aspect-ratio:1;object-fit:contain;border-radius:10px;background:#fff}

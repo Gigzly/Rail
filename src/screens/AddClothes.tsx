@@ -82,13 +82,7 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
     if (error) { toast("Couldn't add them", error.message); setBusy(false); return; }
     if (profile?.bootstrapped) await sb.rpc("rail_plan_week");
     await reload();
-    if (!image_url) {
-      // Find the real shop photo for each new item in the background (needs the AI key).
-      void sb.from("items").select("id").eq("owner", profile!.id).eq("source", mode).gte("created_at", since).then(({ data }) => {
-        const ids = (data ?? []).map((r: { id: string }) => r.id);
-        if (ids.length) void sb.functions.invoke("rail-ai", { body: { mode: "image", item_ids: ids } }).then(() => reload());
-      });
-    }
+    void since; // your own photo is the item's picture (no paid image generation)
     if (onAdded) onAdded(keep.length);
     else toast(`Added ${keep.length} item${keep.length > 1 ? "s" : ""}`, "Rail re-planned your week");
     onClose();

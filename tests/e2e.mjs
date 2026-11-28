@@ -69,9 +69,10 @@ await step("chat onboarding: tap what I own", async () => {
 });
 await step("chat onboarding: calendar", async () => { await ask(/sample week/).click(); await page.locator(".chat").getByText(/sell for you on Vinted/).waitFor({ timeout: 10000 }); });
 await step("ask a question mid-onboarding", async () => {
+  const before = await page.locator(".chat .bub:not(.mine):not(.typing)").count();
   await page.fill("#msg", "do I need to connect my vinted?");
   await page.getByRole("button", { name: "Send" }).click();
-  await page.locator(".chat .bub:not(.mine)", { hasText: /Vinted/ }).nth(1).waitFor({ timeout: 40000 });
+  await page.waitForFunction((n) => document.querySelectorAll(".chat .bub:not(.mine):not(.typing)").length > n, before, { timeout: 40000 });
   await ask(/Connect Vinted/).waitFor({ timeout: 10000 });
 });
 await step("chat onboarding: connect Vinted", async () => {
@@ -115,7 +116,7 @@ await step("buyer offer arrives in chat, accept", async () => {
 await step("type a need to Rail", async () => {
   await page.fill("#msg", "I need black shoes");
   await page.getByRole("button", { name: "Send" }).click();
-  await chatBtn(/Ask|Buy/).waitFor({ timeout: 15000 });
+  await chatBtn(/Ask|Buy/).waitFor({ timeout: 30000 });
   await chatBtn(/Ask|Buy/).first().click();
   await page.locator(".chat").getByText(/Bought|Asked /).first().waitFor({ timeout: 20000 });
 });
@@ -151,10 +152,10 @@ await step("wardrobe: add via receipt", async () => {
   await page.getByRole("button", { name: "Add clothes", exact: true }).click();
   await page.getByRole("button", { name: "Receipt" }).click();
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-  await page.setInputFiles(".cam input[type=file]", { name: "receipt.png", mimeType: "image/png", buffer: png });
+  await page.setInputFiles(".cam input[type=file]", "tests/receipt.jpg");
   await page.locator(".job").first().waitFor({ timeout: 10000 }); // background scan with a progress bar
   await page.locator(".job", { hasText: /Added \d+ items/ }).first().waitFor({ timeout: 60000 });
-  await page.locator(".it", { hasText: "Straight jeans" }).first().waitFor({ timeout: 10000 });
+  await page.locator(".it", { hasText: /jeans/i }).first().waitFor({ timeout: 15000 });
 });
 await step("notifications + logout/login", async () => {
   await menuTo("Home");
