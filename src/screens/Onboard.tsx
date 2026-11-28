@@ -253,14 +253,12 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
       {body}
       {sheet === "camera" && <CameraCapture title="Full-body photo" hint="Stand back so your whole body fits the outline. Good light helps."
         onClose={() => setSheet(null)}
-        onCapture={(b64) => void (async () => {
+        onCapture={async (b64) => {
+          const url = await uploadPhoto(p.id, b64);
+          await sb.from("profiles").update({ photo_url: url, avatar_mode: "photo" }).eq("id", p.id);
           setSheet(null);
-          try {
-            const url = await uploadPhoto(p.id, b64);
-            await sb.from("profiles").update({ photo_url: url, avatar_mode: "photo" }).eq("id", p.id);
-            await advance(`[img]${url} Here's me`);
-          } catch (e) { toast("Couldn't upload photo", (e as Error).message); }
-        })()} />}
+          void advance(`[img]${url} Here's me`);
+        }} />}
       {sheet === "starter" && <StarterSheet onClose={() => setSheet(null)} onAdded={(n) => void addedClothes(n)} />}
       {sheet === "vinted" && <VintedSheet onClose={() => setSheet(null)} onDone={(u) => void advance(`Connected Vinted (@${u})`)} />}
       {sheet === "card" && <CardSheet onClose={() => setSheet(null)} onDone={(l) => void advance(`Added ${l}`)} />}

@@ -49,7 +49,7 @@ await step("chat onboarding: live camera full-body photo", async () => {
   await page.locator(".camView video").waitFor({ timeout: 10000 });
   await page.getByRole("button", { name: "Timer" }).click(); await page.getByRole("button", { name: "Timer" }).click(); // 3s → 10s → off
   await page.getByRole("button", { name: "Take photo" }).click();
-  await page.getByRole("button", { name: "Use photo" }).click();
+  await page.getByRole("button", { name: "Use this photo" }).click();
   await page.locator(".chat .bubImg").first().waitFor({ timeout: 15000 });
   await page.locator(".chat").getByText(/What sizes do you wear/).waitFor({ timeout: 10000 });
 });

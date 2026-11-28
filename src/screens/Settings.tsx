@@ -22,7 +22,7 @@ export default function Settings({ onClose }: { onClose: () => void }) {
   const pickSize = (k: "top" | "bottom" | "shoe", v: string) => setSizes((s) => { const n = { ...s, [k]: v }; void sb.from("profiles").update({ sizes: n }).eq("id", p.id).then(() => reload()); return n; });
 
   if (sub === "camera") return <CameraCapture title="Full-body photo" hint="Stand back so your whole body fits the outline." onClose={() => setSub(null)}
-    onCapture={(b64) => void (async () => { setSub(null); try { const url = await uploadPhoto(p.id, b64); await save({ photo_url: url, avatar_mode: "photo" }); toast("Photo updated"); } catch (e) { toast("Couldn't upload", (e as Error).message); } })()} />;
+    onCapture={async (b64) => { const url = await uploadPhoto(p.id, b64); await save({ photo_url: url, avatar_mode: "photo" }); setSub(null); toast("Photo updated"); }} />;
 
   return (
     <Sheet onClose={onClose}>

@@ -186,7 +186,7 @@ input,textarea,select{font:inherit;color:inherit}
 .cam{position:absolute;inset:0;background:#0E0E10;color:#fff;z-index:45;display:flex;flex-direction:column;animation:fade .2s}
 .camTop{display:flex;justify-content:space-between;align-items:center;padding:calc(12px + var(--sat)) 16px 10px;font:600 16px Inter;z-index:2}
 .camView{flex:1;position:relative;margin:0 12px;border-radius:24px;overflow:hidden;background:#1a1a1c;display:flex;align-items:center;justify-content:center;min-height:0}
-.camView video,.camView>img{width:100%;height:100%;object-fit:cover;transition:opacity .3s}
+.camView video,.camView>img{width:100%;height:100%;object-fit:contain;transition:opacity .3s}
 .camView .guide{position:absolute;inset:6% 18%;width:64%;height:88%;pointer-events:none}
 .countdown{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 120px Inter;color:#fff;text-shadow:0 6px 30px rgba(0,0,0,.5);animation:pop .3s}
 .camErr{display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px;text-align:center;color:#bbb;font:400 14px/1.5 Inter}
@@ -217,4 +217,6 @@ a{color:inherit}
 .sheet>*{flex-shrink:0}
 .sheetCta{position:sticky;bottom:0;margin:0 -18px calc(-22px - var(--sab));padding:12px 18px calc(16px + var(--sab));z-index:2;background:linear-gradient(to top,#fff 75%,rgba(255,255,255,0))}
 .pick.had{opacity:.45}
-.camView .camShot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.camView .camShot{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#1a1a1c}
+.camBar.review{flex-direction:column;align-items:stretch;gap:10px;padding:14px 20px calc(30px + var(--sab))}
+.camGhost{background:rgba(255,255,255,.1);color:#fff}

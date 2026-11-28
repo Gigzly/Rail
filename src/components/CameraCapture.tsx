@@ -19,7 +19,7 @@ export async function fileToJpeg(file: Blob, max = 1280): Promise<string> {
 }
 
 /** Full-screen live camera with a body guide and self-timer. Falls back to the photo picker. */
-export default function CameraCapture({ title, hint, onCapture, onClose }: { title: string; hint: string; onCapture: (jpegBase64: string) => void; onClose: () => void }) {
+export default function CameraCapture({ title, hint, onCapture, onClose }: { title: string; hint: string; onCapture: (jpegBase64: string) => Promise<void> | void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [facing, setFacing] = useState<"user" | "environment">("user");
@@ -28,6 +28,8 @@ export default function CameraCapture({ title, hint, onCapture, onClose }: { tit
   const [timer, setTimer] = useState(3);
   const [count, setCount] = useState<number | null>(null);
   const [shot, setShot] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
 
   useEffect(() => {
     let dead = false;
@@ -35,7 +37,7 @@ export default function CameraCapture({ title, hint, onCapture, onClose }: { tit
     (async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
-        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1080 }, height: { ideal: 1920 } }, audio: false });
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 } }, audio: false });
         if (dead) { s.getTracks().forEach((t) => t.stop()); return; }
         stream.current = s;
         if (video.current) { video.current.srcObject = s; await video.current.play().catch(() => undefined); }
@@ -50,14 +52,26 @@ export default function CameraCapture({ title, hint, onCapture, onClose }: { tit
 
   const take = () => {
     const v = video.current; if (!v || !v.videoWidth) return;
-    setShot(toJpeg(v, v.videoWidth, v.videoHeight, 1280, facing === "user"));
+    setShot(toJpeg(v, v.videoWidth, v.videoHeight, 1080, facing === "user"));
+    v.pause();
+  };
+  const retake = () => { setShot(null); setSaveErr(null); void video.current?.play().catch(() => undefined); };
+  const use = async () => {
+    if (!shot || saving) return;
+    setSaving(true); setSaveErr(null);
+    try {
+      await Promise.race([Promise.resolve(onCapture(shot)), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 25000))]);
+    } catch {
+      setSaveErr("Couldn't save your photo. Check your connection and try again.");
+      setSaving(false);
+    }
   };
   const shoot = () => {
     if (!timer) { take(); return; }
     let n = timer; setCount(n);
     const t = window.setInterval(() => { n -= 1; if (n <= 0) { window.clearInterval(t); setCount(null); take(); } else setCount(n); }, 1000);
   };
-  const pick = async (f?: File) => { if (f) setShot(await fileToJpeg(f)); };
+  const pick = async (f?: File) => { if (f) setShot(await fileToJpeg(f, 1080)); };
 
   return (
     <div className="cam live">
@@ -77,11 +91,11 @@ export default function CameraCapture({ title, hint, onCapture, onClose }: { tit
               {count !== null && !shot && <div className="countdown">{count}</div>}
             </>}
       </div>
-      <div className="camHint">{shot ? "Happy with it?" : hint}</div>
-      <div className="camBar">
+      <div className="camHint">{saveErr ? <span style={{ color: "#FCA5A5" }}>{saveErr}</span> : shot ? (saving ? "Saving your photo…" : "Happy with it?") : hint}</div>
+      <div className={"camBar" + (shot ? " review" : "")}>
         {shot ? <>
-          <button className="btn g" onClick={() => { setShot(null); void video.current?.play().catch(() => undefined); }}>Retake</button>
-          <button className="btn l" style={{ minWidth: 150 }} onClick={() => onCapture(shot)}>Use photo</button>
+          <button className="btn l big" disabled={saving} onClick={() => void use()}>{saving ? <span className="spin" /> : "Use this photo"}</button>
+          <button className="btn big camGhost" disabled={saving} onClick={retake}>Retake</button>
         </> : <>
           <label className="btn g s" style={{ background: "rgba(255,255,255,.1)", color: "#fff", borderColor: "transparent" }}>
             Upload<input type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0])} />
