@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icons";
+import { Portal } from "./ui";
 
 /** Resize any image source to a JPEG (base64, no prefix). */
 export function toJpeg(src: CanvasImageSource, w: number, h: number, max = 1280, mirror = false) {
@@ -74,6 +75,7 @@ export default function CameraCapture({ title, hint, onCapture, onClose }: { tit
   const pick = async (f?: File) => { if (f) setShot(await fileToJpeg(f, 1080)); };
 
   return (
+    <Portal>
     <div className="cam live">
       <div className="camTop">
         <button className="ib glass" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
@@ -105,5 +107,6 @@ export default function CameraCapture({ title, hint, onCapture, onClose }: { tit
         </>}
       </div>
     </div>
+    </Portal>
   );
 }

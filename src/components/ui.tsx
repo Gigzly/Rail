@@ -1,19 +1,28 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useRail } from "../store";
 import { ago, eur, sb } from "../supabase";
 import type { Approval, Tab } from "../types";
 import { Cloth, ClothSvg } from "./Cloth";
 import { Icon, Logo } from "./Icons";
 
+/** Render overlays at the app root so no scrolling area (or iOS Safari layering) can sit on top of them. */
+export function Portal({ children }: { children: ReactNode }) {
+  const root = typeof document !== "undefined" ? (document.querySelector(".app") as HTMLElement | null) ?? document.body : null;
+  return root ? createPortal(children, root) : <>{children}</>;
+}
+
 export function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   return (
-    <div className="sheetWrap" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog">
-        <div className="grab" />
-        {children}
+    <Portal>
+      <div className="sheetWrap" onClick={onClose}>
+        <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog">
+          <div className="grab" />
+          {children}
+        </div>
       </div>
-    </div>
+    </Portal>
   );
 }
 

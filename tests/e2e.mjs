@@ -152,9 +152,8 @@ await step("wardrobe: add via receipt", async () => {
   await page.getByRole("button", { name: "Receipt" }).click();
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   await page.setInputFiles(".cam input[type=file]", { name: "receipt.png", mimeType: "image/png", buffer: png });
-  await page.getByText(/Rail found/).waitFor({ timeout: 40000 });
-  await page.getByRole("button", { name: /Add \d+ to wardrobe/ }).click();
-  await page.getByText(/Added \d+ item/).first().waitFor({ timeout: 15000 });
+  await page.locator(".job").first().waitFor({ timeout: 10000 }); // background scan with a progress bar
+  await page.locator(".job", { hasText: /Added \d+ items/ }).first().waitFor({ timeout: 60000 });
   await page.locator(".it", { hasText: "Straight jeans" }).first().waitFor({ timeout: 10000 });
 });
 await step("notifications + logout/login", async () => {

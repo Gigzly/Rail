@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import { fileToJpeg as toJpegFile } from "../components/CameraCapture";
 import { ClothSvg, clothType } from "../components/Cloth";
 import { Icon } from "../components/Icons";
+import { Portal } from "../components/ui";
 import { useRail } from "../store";
+import { startScan } from "../jobs";
 import { sb } from "../supabase";
 import type { Category } from "../types";
 
@@ -11,34 +13,12 @@ type Found = { name: string; category: Category; color: string; color_name?: str
 const HINT: Record<Mode, string> = {
   item: "Snap one piece of clothing. Rail tags the type, colour and size.",
   pile: "Throw a few things on the bed and take one photo.",
-  receipt: "Photograph a shop receipt. Rail adds everything you bought.",
-  video: "Film a slow 10–30 second sweep of your wardrobe.",
+  receipt: "Photograph a shop receipt. Rail adds everything you bought, in the background.",
+  video: "Film a slow 10–20 second sweep of your wardrobe. Rail scans it in the background while you carry on.",
 };
 
 const fileToJpeg = (f: Blob) => toJpegFile(f, 1024);
-function drawToJpeg(src: CanvasImageSource, w: number, h: number, max: number) {
-  const s = Math.min(1, max / Math.max(w, h));
-  const c = document.createElement("canvas"); c.width = Math.round(w * s); c.height = Math.round(h * s);
-  c.getContext("2d")!.drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", 0.8).split(",")[1];
-}
-async function videoFrames(file: Blob, n = 6): Promise<string[]> {
-  const url = URL.createObjectURL(file);
-  const v = document.createElement("video");
-  v.muted = true; v.playsInline = true; v.src = url;
-  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; });
-  const out: string[] = [];
-  const dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
-  for (let i = 0; i < n; i++) {
-    v.currentTime = (dur * (i + 0.5)) / n;
-    await new Promise((res) => { v.onseeked = res; });
-    out.push(drawToJpeg(v, v.videoWidth, v.videoHeight, 768));
-  }
-  URL.revokeObjectURL(url);
-  return out;
-}
-
-export default function AddClothes({ onClose, initialMode = "item", onAdded }: { onClose: () => void; initialMode?: Mode; onAdded?: (n: number) => void }) {
+export default function AddClothes({ onClose, initialMode = "item", onAdded, onQueued }: { onClose: () => void; initialMode?: Mode; onAdded?: (n: number) => void; onQueued?: (mode: Mode) => void }) {
   const { profile, reload, toast } = useRail();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [busy, setBusy] = useState(false);
@@ -50,9 +30,16 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded }: {
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
+    if (mode !== "item") {
+      // Video, pile and receipt scans run in the background so the person can keep going.
+      startScan({ mode, file: f, uid: profile!.id, bootstrapped: !!profile?.bootstrapped, reload });
+      if (onQueued) onQueued(mode); else toast("Rail's on it", "Keep going, I'll message you when it's done");
+      onClose();
+      return;
+    }
     setErr(null); setBusy(true); setFound(null);
     try {
-      const images = mode === "video" ? await videoFrames(f) : [await fileToJpeg(f)];
+      const images = [await fileToJpeg(f)];
       if (mode === "item") setPhoto(images[0]);
       const { data, error } = await sb.functions.invoke("rail-ai", { body: { mode, images: images.map((d) => ({ data: d, media_type: "image/jpeg" })) } });
       if (error) throw error;
@@ -60,7 +47,7 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded }: {
       if (data.error && !data.items?.length) setErr(data.error);
       setFound((data.items ?? []).map((x: Omit<Found, "keep">) => ({ ...x, keep: true })));
     } catch (e) {
-      setErr(mode === "video" ? "Couldn't read that video. Try a shorter clip or a photo." : "Couldn't read that photo. Try again.");
+      setErr("Couldn't read that photo. Try again.");
       console.error(e);
     } finally { setBusy(false); if (input.current) input.current.value = ""; }
   };
@@ -96,6 +83,7 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded }: {
   const update = (i: number, patch: Partial<Found>) => setFound((f) => f!.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   return (
+    <Portal>
     <div className="cam">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "calc(12px + var(--sat)) 18px 10px" }}>
         <button className="ib" style={{ background: "rgba(255,255,255,.12)", color: "#fff" }} onClick={onClose} aria-label="Close"><Icon name="x" /></button>
@@ -141,5 +129,6 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded }: {
         </div>
       )}
     </div>
+    </Portal>
   );
 }
