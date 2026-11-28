@@ -141,9 +141,9 @@ export async function syncGmail(admin: SupabaseClient, user: SupabaseClient, uid
 
   const client = new Anthropic({ apiKey: key });
   const response = await client.beta.messages.create({
-    model: "claude-opus-5-5",
-    max_tokens: 4000,
-    output_config: { effort: "low" },
+    model: "claude-sonnet-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "medium" },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     system: "You read order-confirmation emails for a wardrobe app and list only clothing, footwear and outerwear that was bought (ignore returns, cancellations, marketing, groceries, electronics, tickets). Reply with JSON only: {\"emails\":[{\"id\":string,\"items\":[{\"name\":string (short plain name, e.g. 'Navy rain jacket'),\"category\":one of top|bottom|jacket|shoes|dress|other,\"color\":hex like #22324f,\"color_name\":string,\"size\":string or null,\"brand\":string or null (the shop),\"waterproof\":boolean}]}]}. Include every email id, with an empty items list if it has no clothes.",

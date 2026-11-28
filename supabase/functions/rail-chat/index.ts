@@ -221,9 +221,9 @@ Deno.serve(async (req: Request) => {
     const messages: Anthropic.Beta.BetaMessageParam[] = turns;
     for (let i = 0; i < 6; i++) {
       const res: any = await client.beta.messages.create({
-        model: "claude-opus-5-5",
-        max_tokens: 8000,
-        output_config: { effort: "low" },
+        model: "claude-sonnet-5-5",
+        max_tokens: 16000,
+        output_config: { effort: "medium" },
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         system: SYSTEM,
