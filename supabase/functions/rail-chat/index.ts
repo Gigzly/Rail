@@ -78,27 +78,34 @@ const TOOLS: any[] = [
   { type: "web_search_20260209", name: "web_search", max_uses: 3 },
 ];
 
-/** After Rail sources a Vinted listing on the spot, give it a real product photo and show it on the offer. */
-async function photoForNewListing(db: any, uid: string, auth: string) {
-  try {
-    const { data: ap } = await db.from("approvals").select("id,payload,created_at").eq("owner", uid).eq("kind", "buy").eq("status", "pending").order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (!ap || Date.now() - new Date(ap.created_at).getTime() > 20000) return;
-    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-    const { data: mk } = await admin.from("market_items").select("id,name,category,color_name,image_url").eq("id", ap.payload?.market_item_id).maybeSingle();
-    if (!mk || mk.image_url) return;
-    const text = `A square 1:1 second-hand marketplace product photo of a ${mk.name} (${mk.category}), front view, ${mk.category === "shoes" ? "a pair" : "laid flat or on a hanger"}, centred on a plain light background, natural light, realistic fabric. No person, no text.`;
-    const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ model: "google/gemini-3.1-flash-image", modalities: ["image", "text"], messages: [{ role: "user", content: [{ type: "text", text }] }] }) });
-    if (!r.ok) return;
-    const img = (await r.json())?.choices?.[0]?.message?.images?.[0]?.image_url?.url as string | undefined;
-    const m = img?.match(/^data:([^;]+);base64,(.*)$/); if (!m) return;
-    const path = `market/${mk.id}.${m[1].includes("jpeg") ? "jpg" : "png"}`;
-    const up = await admin.storage.from("items").upload(path, Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { contentType: m[1], upsert: true });
-    if (up.error) return;
-    const url = admin.storage.from("items").getPublicUrl(path).data.publicUrl;
-    await admin.from("market_items").update({ image_url: url }).eq("id", mk.id);
-    const { data: msgs } = await admin.from("messages").select("id,body").eq("owner", uid).filter("actions", "cs", JSON.stringify([{ approval_id: ap.id }]));
-    for (const msg of msgs ?? []) if (!msg.body.startsWith("[img]")) await admin.from("messages").update({ body: `[img]${url} ${msg.body}` }).eq("id", msg.id);
-  } catch (e) { console.error("listing photo", e); }
+/**
+ * A Vinted offer is posted only once its photo is ready, so the photo shows straight away (the person sees Rail typing).
+ * rail_find (called with defer_photo) holds offers whose listing has no photo in pending_posts; here we make the photo
+ * (a matching library photo is reused first inside rail_find, so this is only for genuinely new items), then post.
+ * If the photo fails, the offer is posted without one rather than lost.
+ */
+async function postHeldOffers(db: any, uid: string, auth: string) {
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const { data: held } = await admin.from("pending_posts").select("id,market_item_id").eq("owner", uid).order("created_at");
+  for (const p of held ?? []) {
+    let url: string | null = null;
+    try {
+      const { data: mk } = await admin.from("market_items").select("id,name,category,image_url").eq("id", p.market_item_id).maybeSingle();
+      url = mk?.image_url ?? null;
+      if (mk && !url) {
+        const text = `A square 1:1 second-hand marketplace product photo of a ${mk.name} (${mk.category}), front view, ${mk.category === "shoes" ? "a pair" : "laid flat or on a hanger"}, centred on a plain light background, natural light, realistic fabric. No person, no text, no logos.`;
+        const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, signal: AbortSignal.timeout(40000), body: JSON.stringify({ model: "google/gemini-3.1-flash-image", modalities: ["image", "text"], messages: [{ role: "user", content: [{ type: "text", text }] }] }) });
+        const img = r.ok ? (await r.json())?.choices?.[0]?.message?.images?.[0]?.image_url?.url as string | undefined : undefined;
+        const m = img?.match(/^data:([^;]+);base64,(.*)$/);
+        if (m) {
+          const path = `market/${mk.id}.${m[1].includes("jpeg") ? "jpg" : "png"}`;
+          const up = await admin.storage.from("items").upload(path, Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { contentType: m[1], upsert: true });
+          if (!up.error) { url = admin.storage.from("items").getPublicUrl(path).data.publicUrl; await admin.from("market_items").update({ image_url: url }).eq("id", mk.id); }
+        }
+      }
+    } catch (e) { console.error("offer photo", e); }
+    await db.rpc("rail_post_pending", { p_id: p.id, p_image: url });
+  }
 }
 /** Read what exactly they're after, so "black sambas" means Adidas Sambas, not any black shoe. Cheap, fast model; null on failure. */
 type Spec = { category?: string; color?: string; style?: string; name?: string; waterproof?: boolean };
@@ -184,13 +191,17 @@ Deno.serve(async (req: Request) => {
   // Not for questions the AI should judge: what someone is wearing ("I don't want to clash with Fionn") or
   // whether to buy something they're looking at in a shop ("I'm in Zara, should I buy this white polo?").
   const advice = /\b(clash|clashing|wearing|match(ing)? with|should i|shall i|is it worth|worth (it|buying|getting)|i['’]?m in|i am in|in the shop|in store|do i (need|have))\b/i.test(text);
-  if (!advice && /\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text)) {
+  // Simple, plain requests ("I need a black jacket") take the instant path; anything longer, a question, or with
+  // more going on goes to the AI, which reads the whole message and the context.
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const simple = words <= 14 && !/[?]/.test(text) && !/\b(what|why|how|which|when|where|who|can you|could you|would|is it|are (they|these|those)|instead|but|unless|except|or)\b/i.test(text);
+  if (simple && !advice && /\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text)) {
     const { data: th } = await db.from("threads").select("id").eq("owner", uid).eq("kind", "rail").maybeSingle();
     const { data: lastMsgs } = th ? await db.from("messages").select("sender,body").eq("thread_id", th.id).order("created_at", { ascending: false }).limit(6) : { data: [] as any[] };
     const recent = (lastMsgs ?? []).reverse().map((m: any) => `${m.sender === "me" ? "Them" : "Rail"}: ${String(m.body).replace(/^\[img\]\S+\s*/, "").slice(0, 200)}`).join("\n");
     const spec = await readSpec(req.headers.get("Authorization") ?? "", text, recent);
-    const r = await db.rpc("rail_find", { p_body: text, p_spec: spec });
-    if (!r.error && r.data !== "unknown_item") { later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return json({ ok: true, ai: false, engine: "direct" }); }
+    const r = await db.rpc("rail_find", { p_body: text, p_spec: { ...(spec ?? {}), defer_photo: true } });
+    if (!r.error && r.data !== "unknown_item") { await postHeldOffers(db, uid, req.headers.get("Authorization") ?? ""); return json({ ok: true, ai: false, engine: "direct" }); }
   }
 
   // ---- context ----
@@ -246,7 +257,7 @@ Deno.serve(async (req: Request) => {
   const POSTS = new Set(["find_item", "ask_to_borrow", "sell_unworn", "list_for_sale", "plan_week", "add_plan"]);
   const run = async (name: string, input: any): Promise<string> => {
     switch (name) {
-      case "find_item": { const q = String(input.query ?? ""); const spec = input.category ? { category: input.category, color: input.color ? String(input.color).toLowerCase() : undefined, style: input.style ? String(input.style).toLowerCase() : undefined, name: input.name, waterproof: input.waterproof } : await readSpec(req.headers.get("Authorization") ?? "", q); const r = await db.rpc("rail_find", { p_body: q, p_spec: spec }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return "Posted to the person: " + r.data; }
+      case "find_item": { const q = String(input.query ?? ""); const spec = input.category ? { category: input.category, color: input.color ? String(input.color).toLowerCase() : undefined, style: input.style ? String(input.style).toLowerCase() : undefined, name: input.name, waterproof: input.waterproof } : await readSpec(req.headers.get("Authorization") ?? "", q); const r = await db.rpc("rail_find", { p_body: q, p_spec: { ...(spec ?? {}), defer_photo: true } }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; await postHeldOffers(db, uid, req.headers.get("Authorization") ?? ""); return "Posted to the person: " + r.data; }
       case "plan_week": { const r = await db.rpc("rail_plan_week"); posted = true; return r.error ? "Error: " + r.error.message : "Planned. Days needing something: " + JSON.stringify(r.data); }
       case "sell_unworn": { const r = await db.rpc("rail_scan_unworn"); if (r.error) return "Error: " + r.error.message; if (r.data) posted = true; return "Items offered for sale: " + JSON.stringify(r.data); }
       case "list_for_sale": { const r = await db.rpc("rail_list_items", { p_items: input.item_ids ?? [] }); if (!r.error) posted = true; return r.error ? "Error: " + r.error.message : "Listed: " + JSON.stringify(r.data); }
