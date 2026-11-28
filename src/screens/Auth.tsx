@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon, Logo } from "../components/Icons";
-import { sb, SUPABASE_KEY, SUPABASE_URL } from "../supabase";
+import { getRemember, sb, setRemember, SUPABASE_KEY, SUPABASE_URL } from "../supabase";
 
 export default function Auth() {
   const [mode, setMode] = useState<"signup" | "login">("signup");
@@ -10,6 +10,7 @@ export default function Auth() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
+  const [remember, setRememberState] = useState(getRemember);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,6 +24,7 @@ export default function Auth() {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error ?? "Sign-up failed. Try again.");
       }
+      setRemember(remember);
       const { error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
       if (error) throw new Error(error.message === "Invalid login credentials" ? "Email or password is wrong." : error.message);
       // Ask the browser to save the login (Chrome/Android). Safari/iCloud Keychain saves on form submit.
@@ -50,6 +52,7 @@ export default function Auth() {
           <div className="pw"><input className="inp" id="password" name="password" type={show ? "text" : "password"} value={password} onChange={(e) => { setPassword(e.target.value); setErr(null); }} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={6} required />
             <button type="button" className="pwEye" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow((v) => !v)}><Icon name="eye" size={18} /></button></div>
           {mode === "signup" && <span className="t2" style={{ fontWeight: 500 }}>At least 6 characters. Your phone will offer to save it.</span>}</label>
+        <label className="remember"><input type="checkbox" id="remember" name="remember" checked={remember} onChange={(e) => setRememberState(e.target.checked)} /><span>Remember me</span></label>
         {err && <div className="err" role="alert">{err}</div>}
         <button className="btn big" type="submit" disabled={busy}>{busy ? <span className="spin" /> : mode === "signup" ? "Create account" : "Log in"}</button>
       </form>

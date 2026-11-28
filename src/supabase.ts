@@ -3,7 +3,33 @@ import { createClient } from "@supabase/supabase-js";
 // Publishable (public) values, so the app also builds on hosts without env vars (Lovable, Netlify).
 export const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string) || "https://vjvacusyadeuctivcirn.supabase.co";
 export const SUPABASE_KEY = (import.meta.env.VITE_SUPABASE_KEY as string) || "sb_publishable_x_lIBuU8yRg0dtpjgTkrKQ_kC90xYrt";
-export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+// "Remember me": the session lives in localStorage (survives closing the app) or sessionStorage (this tab only).
+const REMEMBER_KEY = "rail-remember";
+const store = (pick: () => Storage): Storage | null => { try { const s = pick(); s.length; return s; } catch { return null; } };
+const local = store(() => window.localStorage);
+const tab = store(() => window.sessionStorage);
+const memory = new Map<string, string>(); // last resort when the browser blocks storage (private mode, embedded previews)
+export const getRemember = () => local?.getItem(REMEMBER_KEY) !== "0";
+export const setRemember = (on: boolean) => {
+  try { local?.setItem(REMEMBER_KEY, on ? "1" : "0"); } catch { /* storage blocked */ }
+  // Ask the browser not to evict our storage, so a remembered login sticks.
+  if (on) void navigator.storage?.persist?.().catch(() => false);
+};
+const authStorage = {
+  getItem: (k: string) => {
+    try { return (getRemember() ? local : tab)?.getItem(k) ?? memory.get(k) ?? null; } catch { return memory.get(k) ?? null; }
+  },
+  setItem: (k: string, v: string) => {
+    memory.set(k, v);
+    const [keep, drop] = getRemember() ? [local, tab] : [tab, local];
+    try { keep?.setItem(k, v); drop?.removeItem(k); } catch { /* quota or blocked: memory copy still works */ }
+  },
+  removeItem: (k: string) => {
+    memory.delete(k);
+    try { local?.removeItem(k); tab?.removeItem(k); } catch { /* storage blocked */ }
+  },
+};
+export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: authStorage } });
 
 export const eur = (n: number | null | undefined) => "€" + (Math.round(Number(n ?? 0) * 100) / 100).toString().replace(/\.0+$/, "");
 export const dayName = (d: string | Date) => new Date(d).toLocaleDateString("en-IE", { weekday: "short" });
