@@ -92,10 +92,11 @@ export default function AddClothes({ onClose, initialMode = "item", initialPhoto
       })),
     });
     if (error) { toast("Couldn't add them", error.message); setBusy(false); return; }
-    try { if (profile?.bootstrapped) await sb.rpc("rail_plan_week"); } catch (e) { console.error("plan week", e); }
+    // Rail asks before working new clothes into the week's outfits.
+    try { if (profile?.bootstrapped) await sb.rpc("rail_offer_replan"); } catch (e) { console.error("offer replan", e); }
     await reload();
     if (onAdded) onAdded(keep.length);
-    else toast(`Added ${keep.length} item${keep.length > 1 ? "s" : ""}`, "Rail re-planned your week");
+    else toast(`Added ${keep.length} item${keep.length > 1 ? "s" : ""}`, profile?.bootstrapped ? "Rail will ask before changing your outfits" : undefined);
     onClose();
   };
 

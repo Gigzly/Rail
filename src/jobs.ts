@@ -97,6 +97,20 @@ async function framePhotos(s: PendingScan, items: Found[]): Promise<Map<number, 
   return urls;
 }
 
+/**
+ * Scan photos the AI judged poor (several clothes in shot, blurry, half visible) are saved without a picture and
+ * kept in photo_source; rail-ai turns each into a clean product shot of just that item, cut from the person's own photo.
+ */
+let tidying = false;
+export function tidyPhotos(reload?: () => Promise<void>) {
+  if (tidying) return;
+  tidying = true;
+  void sb.functions.invoke("rail-ai", { body: { mode: "tidy" } })
+    .then(() => reload?.())
+    .catch((e) => console.error("tidy photos", e))
+    .finally(() => { tidying = false; });
+}
+
 /** Steps 3–6 for a scan whose frames are ready (new, retried, or resumed after a restart). */
 async function runScan(s: PendingScan, ctx: Ctx) {
   if (running.has(s.id)) return;
@@ -147,10 +161,12 @@ async function runScan(s: PendingScan, ctx: Ctx) {
     await clearPending(s.id); // saved: from here on, nothing may tell the person to scan again
     set(s.id, { stage: `Added ${fresh.length} item${fresh.length === 1 ? "" : "s"}`, pct: 100, done: true });
 
-    try { if (ctx.bootstrapped) await sb.rpc("rail_plan_week"); } catch (e) { console.error("plan week", e); }
     try {
       await say(`Done. Added ${fresh.length} item${fresh.length === 1 ? "" : "s"} from your ${WHAT[s.mode]}: ${namesText(fresh)}${skipped ? ` (${skipped} ${skipped === 1 ? "was" : "were"} already in your wardrobe.)` : ""} You can edit them in My wardrobe.`);
     } catch (e) { console.error("scan message", e); }
+    // Don't re-plan behind the person's back: Rail asks whether to use the new clothes (and leaves today alone late in the day).
+    try { if (ctx.bootstrapped) await sb.rpc("rail_offer_replan"); } catch (e) { console.error("offer replan", e); }
+    tidyPhotos(ctx.reload);
     await ctx.reload().catch(() => undefined);
     drop(s.id, 3500);
   } finally { running.delete(s.id); }

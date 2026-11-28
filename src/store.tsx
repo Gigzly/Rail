@@ -1,3 +1,4 @@
+import { tidyPhotos } from "./jobs";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { sb } from "./supabase";
 import type { Approval, BorrowRequest, Item, Listing, Message, Notice, Offer, Profile, Purchase, RailEvent, Tab, Thread } from "./types";
@@ -64,6 +65,8 @@ export function RailProvider({ uid, children }: { uid: string; children: ReactNo
       sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(50),
     ]);
     const items = (it.data ?? []) as Item[];
+    // Items still waiting for a clean photo (e.g. from a scan that finished while the app was closed).
+    if (items.some((i) => i.owner === uid && i.photo_source && !i.image_url)) tidyPhotos();
     const notices = (no.data ?? []) as Notice[];
     if (seenNotices.current) {
       for (const n of notices) if (!seenNotices.current.has(n.id)) { if (tabRef.current !== "chat") toast(n.title, n.body); systemNotify(n.title, n.body); }

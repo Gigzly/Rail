@@ -36,8 +36,8 @@ function clean(items: unknown): Item[] {
 
 const LLM_URL = "https://rail-wardrobe.lovable.app/api/public/rail-llm";
 const VISION_MODEL = "google/gemini-3.8-flash";
-const IMAGE_MODEL = "google/gemini-3-pro-image";
-const CATALOGUE = "You catalogue clothing for a wardrobe app. Reply with JSON only: {\"items\":[{\"name\":string (short plain name with colour, e.g. 'Navy rain jacket'),\"category\":one of top|bottom|jacket|shoes|dress|other,\"color\":hex like #22324f,\"color_name\":string,\"size\":string or null,\"brand\":string or null,\"waterproof\":boolean,\"photo\":index (0-based) of the photo where the item is seen best}]}. Jumpers, shirts, tees and hoodies are tops; coats and jackets are jackets; jeans, trousers, shorts and skirts are bottoms. Only list real clothing, shoes or bags you can actually see. If nothing is visible, return {\"items\":[]}.";
+const IMAGE_MODEL = "google/gemini-3.1-flash-image"; // as good as Pro for this in testing, far cheaper and faster
+const CATALOGUE = "You catalogue clothing for a wardrobe app. Reply with JSON only: {\"items\":[{\"name\":string (short plain name with colour, e.g. 'Navy rain jacket'),\"category\":one of top|bottom|jacket|shoes|dress|other,\"color\":hex like #22324f,\"color_name\":string,\"size\":string or null,\"brand\":string or null,\"waterproof\":boolean,\"photo\":index (0-based) of the photo where the item is seen best,\"photo_ok\":boolean}]}. photo_ok is true only if, in that photo, this one item is the clear subject: in focus, fully visible, well lit and not tangled with or covered by other clothes, so the photo works as its product picture. If in doubt, false. Jumpers, shirts, tees and hoodies are tops; coats and jackets are jackets; jeans, trousers, shorts and skirts are bottoms. Only list real clothing, shoes or bags you can actually see. If nothing is visible, return {\"items\":[]}.";
 
 /** Call Lovable AI through the authenticated bridge (forwards the signed-in user's token). */
 async function lovable(auth: string, body: Record<string, unknown>) {
@@ -50,7 +50,7 @@ async function lovable(auth: string, body: Record<string, unknown>) {
 async function productShot(auth: string, it: { name: string; brand?: string | null; color_name?: string | null; category: string }, photo?: string) {
   const what = [it.color_name, it.brand, it.name].filter(Boolean).join(" ");
   const content: any[] = photo
-    ? [{ type: "text", text: `From this photo, make a clean e-commerce product photo of ONLY the ${what} (${it.category}). Keep its exact colour, fabric, print, logos and details. Show it laid flat or on an invisible mannequin, front view, centred, on a pure white background, soft studio lighting. No person, no hands, no other items, no text.` },
+    ? [{ type: "text", text: `From this photo, make a clean e-commerce product photo of ONLY the ${what} (${it.category}). Keep its exact colour, fabric, print, logos and details. Show it laid flat or on an invisible mannequin, front view, centred, the whole garment visible, on a pure white background, soft studio lighting. No person, no hands, no hanger, no other items, no text.` },
        { type: "image_url", image_url: { url: photo.startsWith("data:") || photo.startsWith("http") ? photo : `data:image/jpeg;base64,${photo}` } }]
     : [{ type: "text", text: `A clean e-commerce product photo of a ${what} (${it.category}), front view, laid flat or on an invisible mannequin, centred on a pure white background, soft studio lighting, realistic fabric. No person, no text, no logos unless part of the brand.` }];
   const data = await lovable(auth, { model: IMAGE_MODEL, modalities: ["image", "text"], messages: [{ role: "user", content }] });
@@ -116,6 +116,29 @@ Deno.serve(async (req: Request) => {
   const key = Deno.env.get("ANTHROPIC_API_KEY");
 
   const auth = req.headers.get("Authorization") ?? "";
+  if (body.mode === "tidy") {
+    // Scan photos the AI marked as poor (items.photo_source): turn each into a clean product shot of just that item.
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+    const { data: u } = await db.auth.getUser();
+    if (!u?.user) return json({ error: "Not signed in" }, 401);
+    const { data: items } = await db.from("items").select("id,name,brand,color_name,category,photo_source")
+      .eq("owner", u.user.id).not("photo_source", "is", null).is("image_url", null).limit(8);
+    let updated = 0;
+    await Promise.all((items ?? []).map(async (i: any) => {
+      let url: string | null = null;
+      try {
+        const f = await fetch(i.photo_source, { signal: AbortSignal.timeout(10000) });
+        const b = new Uint8Array(await f.arrayBuffer());
+        let bin = ""; for (let k = 0; k < b.length; k += 0x8000) bin += String.fromCharCode(...b.subarray(k, k + 0x8000));
+        const img = await productShot(auth, i, `data:${f.headers.get("content-type") ?? "image/jpeg"};base64,${btoa(bin)}`);
+        url = img ? await saveImage(db, u.user!.id, img, "item") : null;
+      } catch (e) { console.error("tidy", i.name, e); }
+      // Either way it's handled once: a failed shot leaves the clothing icon rather than the messy photo, and never retries forever.
+      await db.from("items").update({ image_url: url, photo_source: null }).eq("id", i.id);
+      if (url) updated++;
+    }));
+    return json({ updated, tried: (items ?? []).length });
+  }
   if (body.mode === "image" && !key) {
     // Real product photos via Lovable AI: cut out of the person's photo (photos[item_id]) or generated from the description.
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
@@ -178,7 +201,7 @@ function parseItems(text: string, count: number) {
   const m = text.match(/\{[\s\S]*\}/);
   const parsed = m ? JSON.parse(m[0]) : { items: [] };
   const raw = Array.isArray(parsed.items) ? parsed.items : [];
-  return clean(raw).map((it, k) => ({ ...it, photo: Number.isInteger(raw[k]?.photo) ? Math.max(0, Math.min(count - 1, raw[k].photo)) : 0 }));
+  return clean(raw).map((it, k) => ({ ...it, photo: Number.isInteger(raw[k]?.photo) ? Math.max(0, Math.min(count - 1, raw[k].photo)) : 0, photo_ok: raw[k]?.photo_ok === true }));
 }
 
 async function lovableVision(auth: string, images: Img[], mode: string) {

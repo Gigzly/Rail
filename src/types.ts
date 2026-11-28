@@ -11,7 +11,7 @@ export type Category = "top" | "bottom" | "jacket" | "shoes" | "dress" | "other"
 export type Item = {
   id: string; owner: string; name: string; category: Category; color: string; color_name: string | null;
   size: string | null; brand: string | null; waterproof: boolean; wear_count: number; last_worn: string | null;
-  keep: boolean; status: "owned" | "listed" | "sold" | "lent" | "arriving"; shareable: boolean; image_url: string | null;
+  keep: boolean; status: "owned" | "listed" | "sold" | "lent" | "arriving"; shareable: boolean; image_url: string | null; photo_source?: string | null; plan_ready?: boolean;
   source: string; created_at: string;
 };
 export type RailEvent = {

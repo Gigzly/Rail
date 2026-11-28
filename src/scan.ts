@@ -4,6 +4,8 @@ export type Found = {
   name: string; category: string; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean;
   /** Index of the photo/frame where the item is seen best. */
   photo?: number;
+  /** The AI thinks that photo works as the item's picture (one clear item). Otherwise a clean shot is made. */
+  photo_ok?: boolean;
 };
 export type Existing = { name: string; category: string; created_at: string };
 
