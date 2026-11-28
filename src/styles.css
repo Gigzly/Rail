@@ -114,6 +114,7 @@ input,textarea,select{font:inherit;color:inherit}
 .search{display:flex;align-items:center;gap:10px;height:46px;border-radius:14px;background:var(--surf);padding:0 14px;color:var(--muted);flex:none}
 .search input{border:0;background:transparent;outline:none;flex:1;font-size:15px;color:var(--ink);min-width:0}
 .search svg{width:18px;height:18px;flex:none}
+.remember{display:flex;align-items:center;gap:10px;font:500 14px Inter;color:var(--ink2);cursor:pointer;user-select:none;-webkit-user-select:none;padding:2px 0}.remember input{width:20px;height:20px;margin:0;accent-color:var(--ink);cursor:pointer;flex:none}
 .err{background:var(--badBg);color:var(--bad);border-radius:12px;padding:10px 12px;font:500 13px Inter}
 .note{font:400 12.5px/1.45 Inter;color:var(--muted);text-align:center}
 .warnNote{background:var(--warnBg);color:var(--warn);border-radius:12px;padding:10px 12px;text-align:left}
