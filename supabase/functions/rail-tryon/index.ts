@@ -2,7 +2,9 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 // AI try-on: edits the person's own full-body photo so they're wearing the planned outfit.
-// Uses Lovable AI's Gemini image model through the authenticated bridge on the Lovable app.
+// Uses Lovable AI's Gemini 3.1 Flash Image through the authenticated bridge on the Lovable app: in testing it kept
+// the person, pose and background better than the Pro image model, at a fraction of the cost and time.
+// A look is made once per (photo, outfit) and reused on every day with the same outfit.
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -12,7 +14,7 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const LLM_URL = "https://rail-wardrobe.lovable.app/api/public/rail-llm";
-const IMAGE_MODEL = "google/gemini-3-pro-image";
+const IMAGE_MODEL = "google/gemini-3.1-flash-image";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -34,6 +36,11 @@ Deno.serve(async (req: Request) => {
   if (!ids.length) return json({ error: "No outfit planned yet" }, 400);
   const key = `${prof.photo_url}|${ids.join(",")}`;
   if (!body.force && ev.look_url && ev.look_key === key) return json({ url: ev.look_url, cached: true });
+  if (!body.force) {
+    // Same outfit already styled on another day: reuse it for free.
+    const { data: same } = await db.from("events").select("look_url").eq("owner", uid).eq("look_key", key).not("look_url", "is", null).limit(1).maybeSingle();
+    if (same?.look_url) { await db.from("events").update({ look_url: same.look_url, look_key: key }).eq("id", ev.id); return json({ url: same.look_url, cached: true }); }
+  }
 
   const { data: items } = await db.from("items").select("id,name,category,color_name,brand,image_url").in("id", ids);
   const pieces = ids.map((id) => (items ?? []).find((i: any) => i.id === id)).filter(Boolean) as any[];

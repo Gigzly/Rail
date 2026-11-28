@@ -12,6 +12,11 @@ import { OnboardAsk, STEPS, welcome } from "./Onboard";
 import Settings from "./Settings";
 
 /** Avatar wearing the outfit for the chosen day, with a tiny day picker. */
+/** Try-on looks already attempted this session (by look key), so a failure never loops and burns AI credits. */
+const triedLooks = new Set<string>();
+const lookKeyOf = (photo: string | null | undefined, ev: RailEvent) =>
+  `${photo}|${["jacket", "top", "bottom", "shoes"].map((k) => (ev.outfit as Record<string, string | undefined>)[k]).filter(Boolean).join(",")}`;
+
 function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
   const { events, profile, items, itemById, toast, reload } = useRail();
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i); return d; }), []);
@@ -39,9 +44,26 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
   };
   // AI try-on: the person's own photo wearing this outfit (Lovable AI image model).
   const usePhoto = profile!.avatar_mode === "photo" && !!profile!.photo_url;
-  const lookKey = ev ? `${profile!.photo_url}|${["jacket", "top", "bottom", "shoes"].map((k) => (ev.outfit as Record<string, string | undefined>)[k]).filter(Boolean).join(",")}` : "";
+  const lookKey = ev ? lookKeyOf(profile!.photo_url, ev) : "";
   const look = ev && ev.look_url && ev.look_key === lookKey ? ev.look_url : null;
   const [styling, setStyling] = useState(false);
+  // Style the next 7 days in the background, one look at a time. Each (photo, outfit) is made once and saved;
+  // days with the same outfit reuse it for free, and only a changed outfit gets restyled.
+  const [autoId, setAutoId] = useState<string | null>(null);
+  const todo = usePhoto ? events.filter((e) => e.status !== "errand" && Object.values(e.outfit ?? {}).some(Boolean)
+    && new Date(e.starts_at) >= days[0] && new Date(e.starts_at) < new Date(days[6].getTime() + 86400000)
+    && !(e.look_url && e.look_key === lookKeyOf(profile!.photo_url, e)) && !triedLooks.has(lookKeyOf(profile!.photo_url, e))) : [];
+  const next = todo.sort((a, b) => +new Date(a.starts_at) - +new Date(b.starts_at))[0];
+  useEffect(() => {
+    if (!next || autoId || styling) return;
+    const key = lookKeyOf(profile!.photo_url, next);
+    triedLooks.add(key);
+    setAutoId(next.id);
+    void sb.functions.invoke("rail-tryon", { body: { event_id: next.id } })
+      .then(({ error }) => { if (!error) return reload(); })
+      .finally(() => setAutoId(null));
+  }, [next?.id, next && lookKeyOf(profile!.photo_url, next), autoId, styling]); // eslint-disable-line react-hooks/exhaustive-deps
+  const busy = styling || (!!ev && autoId === ev.id);
   const [zoom, setZoom] = useState(false);
   const tryOn = async () => {
     if (!ev || styling) return;
@@ -68,8 +90,8 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
         <button className="lookBtn" onClick={() => (look || pieces.length ? setZoom(true) : undefined)} aria-label="Open this outfit" style={{ position: "relative", flex: "none" }}>
           {look ? <div className="av photo" style={{ width: 64, height: 100 }}><img src={look} alt="You in this outfit" /></div>
             : <Avatar w={64} h={100} rain={ev?.rain} photo={usePhoto ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}
-          {styling && <div className="lookBusy"><span className="spin" /></div>}
-          {pieces.length > 0 && !styling && <span className="lookTag">{look ? "View" : "Open"}</span>}
+          {busy && <div className="lookBusy"><span className="spin" /></div>}
+          {pieces.length > 0 && !busy && <span className="lookTag">Open</span>}
         </button>
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
           <div className="row" style={{ gap: 4 }}>
@@ -100,19 +122,20 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
       {adding && <AddEvent onClose={() => setAdding(false)} day={day} />}
       {zoom && (look || pieces.length > 0) && <Portal><div className="lightbox" onClick={() => setZoom(false)}>
         {ev && <div style={{ color: "#fff", font: "700 18px Inter", textAlign: "center" }}>{ev.title} · {timeStr(ev.starts_at)} <span style={{ color: "#aaa", fontWeight: 500 }}>{ev.wx} {ev.temp}°</span></div>}
-        {look ? <img src={look} alt="You in this outfit" />
-          : <div className="board" onClick={(e) => e.stopPropagation()}>
-              <div className="me">{usePhoto ? <img src={profile!.photo_url!} alt="You" /> : <Avatar w={180} h={240} rain={ev?.rain} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}</div>
+        {<div className="board" onClick={(e) => e.stopPropagation()}>
+              <div className="me" style={{ position: "relative" }}>{look ? <img src={look} alt="You in this outfit" /> : usePhoto ? <img src={profile!.photo_url!} alt="You" style={busy ? { filter: "blur(3px) brightness(.7)" } : undefined} /> : <Avatar w={180} h={240} rain={ev?.rain} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}
+                {busy && <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", gap: 8, alignItems: "center", justifyContent: "center", color: "#fff", font: "600 13px Inter" }}><span className="spin" />Styling you…</div>}</div>
               <div className="bits">{pieces.map((p) => <div key={p!.id} className="bit">{p!.image_url ? <img src={p!.image_url} alt={p!.name} /> : <span style={{ font: "600 11px Inter", padding: 6, textAlign: "center" }}>{p!.name}</span>}</div>)}</div>
             </div>}
-        {!look && <div style={{ color: "#ddd", font: "500 13px/1.4 Inter", textAlign: "center", maxWidth: 340 }}>{pieces.map((p) => p!.name).join(" · ")}</div>}
+        <div style={{ color: "#ddd", font: "500 13px/1.4 Inter", textAlign: "center", maxWidth: 340 }}>{pieces.map((p) => p!.name).join(" · ")}</div>
         <div className="row" style={{ gap: 8 }} onClick={(e) => e.stopPropagation()}>
           <button className="btn g" onClick={() => setZoom(false)}>Close</button>
           {usePhoto
-            ? <button className="btn l" disabled={styling} onClick={() => void tryOn()}>{styling ? <><span className="spin" /> Styling you…</> : look ? "Restyle" : "See it on me"}</button>
+            ? (look ? <button className="btn g" disabled={busy} onClick={() => void tryOn()}>{styling ? <span className="spin" /> : "Restyle"}</button>
+                    : <button className="btn l" disabled={busy} onClick={() => void tryOn()}>{busy ? <><span className="spin" /> Styling you…</> : "See it on me"}</button>)
             : <button className="btn l" onClick={() => { setZoom(false); onProfile?.(); }}>Add a full-body photo</button>}
         </div>
-        <div className="note" style={{ color: "#aaa", textAlign: "center" }}>{usePhoto ? (look ? "AI preview made from your photo. Colours and fit are approximate." : "Rail dresses your own photo in these exact clothes with AI (takes about 20 seconds).") : "Add a full-body photo in Profile → Outfit view and Rail can show every outfit on you."}</div>
+        <div className="note" style={{ color: "#aaa", textAlign: "center" }}>{usePhoto ? (look ? "AI preview made from your photo. Colours and fit are approximate." : "Rail dresses your own photo in these exact clothes with AI (about 15 seconds).") : "Add a full-body photo in Profile → Outfit view and Rail can show every outfit on you."}</div>
       </div></Portal>}
     </div>
   );
