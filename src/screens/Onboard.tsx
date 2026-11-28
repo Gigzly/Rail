@@ -229,7 +229,7 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
     ); break;
     case "wardrobe": body = <Chips disabled={busy} opts={[
       ...(items.length ? [["Next", () => void advance(`That's ${items.length} item${items.length === 1 ? "" : "s"} for now`), true] as [string, () => void, boolean]] : []),
-      ["Film my wardrobe", () => setSheet("video"), !items.length], ["Scan a receipt", () => setSheet("receipt")], ["Snap an item", () => setSheet("item")], ["Tap what I own", () => setSheet("starter")],
+      ["Film my wardrobe", () => setSheet("video"), !items.length], ["Scan a receipt", () => setSheet("receipt")], ["Snap an item", () => setSheet("item")], ["Tap what I own", () => setSheet("starter")], ["Add manually", () => setSheet("manual")],
     ]} />; break;
     case "calendar": body = <Chips disabled={busy} opts={[
       p.calendar_google
@@ -267,8 +267,8 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
       {sheet === "starter" && <StarterSheet onClose={() => setSheet(null)} onAdded={(n) => void addedClothes(n)} />}
       {sheet === "vinted" && <VintedSheet onClose={() => setSheet(null)} onDone={(u) => void advance(`Connected Vinted (@${u})`)} />}
       {sheet === "card" && <CardSheet onClose={() => setSheet(null)} onDone={(l) => void advance(`Added ${l}`)} />}
-      {(sheet === "video" || sheet === "receipt" || sheet === "item" || sheet === "pile") && <AddClothes initialMode={sheet} onClose={() => setSheet(null)} onAdded={(n) => void addedClothes(n)}
-        onQueued={(m) => void advance({ video: "Here's my wardrobe video", receipt: "Here's a receipt", pile: "Here's a photo of my clothes", item: "Here's an item" }[m], {}, "Got it. I'm going through that in the background, so let's keep going. I'll message you when it's done.")} />}
+      {(sheet === "video" || sheet === "receipt" || sheet === "item" || sheet === "pile" || sheet === "manual") && <AddClothes initialMode={sheet} onClose={() => setSheet(null)} onAdded={(n) => void addedClothes(n)}
+        onQueued={(m) => void advance({ video: "Here's my wardrobe video", receipt: "Here's a receipt", pile: "Here's a photo of my clothes", item: "Here's an item", manual: "Here's an item" }[m], {}, "Got it. I'm going through that in the background, so let's keep going. I'll message you when it's done.")} />}
     </>
   );
 }

@@ -4,6 +4,8 @@ import { Toasts } from "./components/ui";
 import { RailProvider, useRail } from "./store";
 import { sb } from "./supabase";
 import { resumeScans, useJobs } from "./jobs";
+import { closeManualAdd, openManualAdd, useManualAdd } from "./manualAdd";
+import AddClothes from "./screens/AddClothes";
 import { syncGoogle } from "./calendar";
 import { finishOAuth, needsFinish } from "./oauth";
 import Auth from "./screens/Auth";
@@ -22,14 +24,22 @@ function JobBar() {
         <div key={j.id} className={"job" + (j.done ? " done" : "") + (j.error ? " bad" : "")}>
           <div className="row" style={{ justifyContent: "space-between", gap: 8 }}><b>{j.done ? j.stage : j.label}</b><span>{j.done ? "" : j.stage}</span></div>
           <div className="jobTrack"><i style={{ width: `${j.pct}%` }} /></div>
-          {(j.retry || j.dismiss) && <div className="row" style={{ gap: 6, justifyContent: "flex-end", marginTop: 6 }}>
+          {(j.retry || j.dismiss || j.manual) && <div className="row" style={{ gap: 6, justifyContent: "flex-end", marginTop: 6 }}>
             {j.dismiss && <button className="btn g s" onClick={j.dismiss}>Dismiss</button>}
+            {j.manual && <button className={"btn s" + (j.retry ? " g" : "")} onClick={() => { j.dismiss?.(); openManualAdd(); }}>Add manually</button>}
             {j.retry && <button className="btn s" onClick={j.retry}>Try again</button>}
           </div>}
         </div>
       ))}
     </div>
   );
+}
+
+/** The manual "Add to wardrobe" form, opened from a failed scan (job bar or Rail's chat button). */
+function ManualAddHost() {
+  const req = useManualAdd();
+  if (!req) return null;
+  return <AddClothes initialMode="manual" initialPhoto={req.photo ?? null} onClose={closeManualAdd} />;
 }
 
 function Shell({ warn }: { warn?: string }) {
@@ -43,7 +53,7 @@ function Shell({ warn }: { warn?: string }) {
   useEffect(() => { if (google) void syncGoogle().catch(() => undefined).then(() => reload()); }, [google, reload]);
   if (!loaded) return <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>;
   if (!profile) return <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>;
-  if (!profile.bootstrapped) return <><ChatHome /><JobBar /><Toasts /></>;
+  if (!profile.bootstrapped) return <><ChatHome /><JobBar /><ManualAddHost /><Toasts /></>;
   return (
     <>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }} data-tab={tab}>
@@ -55,6 +65,7 @@ function Shell({ warn }: { warn?: string }) {
       {tab !== "chat" && <MenuFooter active={tab} />}
       <OpenThread />
       <JobBar />
+      <ManualAddHost />
       <Toasts />
     </>
   );
