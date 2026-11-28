@@ -4,6 +4,7 @@ import CameraCapture from "../components/CameraCapture";
 import { ClothSvg, clothType } from "../components/Cloth";
 import { Sheet } from "../components/ui";
 import { useRail } from "../store";
+import { connectGoogle } from "../oauth";
 import { sb } from "../supabase";
 import type { Category, Item } from "../types";
 import AddClothes, { type Mode } from "./AddClothes";
@@ -229,7 +230,9 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
       ["Film my wardrobe", () => setSheet("video"), !items.length], ["Scan a receipt", () => setSheet("receipt")], ["Snap an item", () => setSheet("item")], ["Tap what I own", () => setSheet("starter")],
     ]} />; break;
     case "calendar": body = <Chips disabled={busy} opts={[
-      ["Connect Google Calendar", () => void advance("Connect Google Calendar", { calendar_connected: true }, "Google Calendar sync is still in beta, so I've loaded a sample week to show you how it works."), true],
+      p.calendar_google
+        ? ["Use my Google Calendar", () => void advance("Use my Google Calendar", { calendar_connected: true }, "Your Google Calendar is linked, so I'll plan around your real week."), true]
+        : ["Connect Google Calendar", () => void connectGoogle().catch((e: Error) => toast("Couldn't open Google", e.message)), true],
       ["Use a sample week", () => void advance("Use a sample week", { calendar_connected: true })],
       ["Skip", () => void advance("Skip for now", { calendar_connected: false }, "No problem. I'll still show you a sample week so you can see how it works.")],
     ]} />; break;

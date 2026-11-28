@@ -39,5 +39,23 @@ NODE_PATH=$(npm root -g) node tests/e2e.mjs http://127.0.0.1:4173   # end-to-end
 ## Turn on real AI
 Supabase dashboard → Edge Functions → Secrets → add `ANTHROPIC_API_KEY`. No redeploy needed.
 
+## Turn on Google / Apple sign-in
+Google sign-in also links Google Calendar (real events instead of the sample week) and Gmail (clothes from order-confirmation emails are added to the wardrobe). Both are read-only.
+
+1. **SQL:** run `supabase/migrations/20261128120000_google_apple_signin.sql` and `20261128160000_calendar_event_end_times.sql` in the Supabase SQL editor.
+2. **Google Cloud:** create an OAuth client (Web). Authorised redirect URI: `https://vjvacusyadeuctivcirn.supabase.co/auth/v1/callback`. Enable the Google Calendar API and Gmail API. On the consent screen add the `calendar.readonly` and `gmail.readonly` scopes and, while the app is in Testing, add each tester's Google account as a test user.
+3. **Supabase → Authentication → Providers → Google:** paste the client ID and secret. Under URL Configuration add your app URLs (e.g. `http://localhost:5173`, the deployed URL) to Redirect URLs. Turn on **Manual linking** so email users can connect Google later.
+4. **Supabase → Edge Functions → Secrets:** add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (same values). Gmail receipts also need `ANTHROPIC_API_KEY`.
+5. **Deploy functions:** `supabase functions deploy oauth-finish google-sync rail-chat` (`google-sync` must be redeployed for calendar linking and end times).
+6. **Apple (optional):** needs a paid Apple Developer account. Create a Services ID + Sign in with Apple key, then fill in Supabase → Providers → Apple. Apple is login only; it doesn't share a calendar or mail.
+
+### Google Calendar, for whoever wires up login
+Calendar sync doesn't depend on which login screen is used. `src/calendar.ts` is the hand-off:
+1. On the Google OAuth redirect, request `CALENDAR_SCOPE` with `GOOGLE_OFFLINE_PARAMS` (offline access + consent, so Google returns a refresh token).
+2. Back in the app, call `linkGoogleCalendar(session)` once. The `google-sync` function (`action: "link"`) stores the refresh token server-side, sets `profiles.calendar_google`, and runs the first sync.
+3. From then on, the app opening (`syncGoogle()`) and Profile → Sync keep the next 14 days of timed events in the `events` table, which the Home calendar shows. Use `syncGoogle({ calendarOnly: true })` to skip Gmail.
+
+Run `supabase/migrations/20261128160000_calendar_event_end_times.sql` to also store end times (sync still works without it).
+
 ## Next: WhatsApp-native
 The Rail chat thread (Messages → Rail) already works like WhatsApp: Rail texts first, tap-to-approve buttons. Next step is to pipe the same `messages` + `rail_respond` through Telegram (instant) or the WhatsApp Business API (needs Meta approval).
