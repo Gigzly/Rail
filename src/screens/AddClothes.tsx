@@ -18,6 +18,18 @@ const HINT: Record<Mode, string> = {
 };
 
 const fileToJpeg = (f: Blob) => toJpegFile(f, 1024);
+const guessCat = (n: string): Category | null => {
+  const l = n.toLowerCase();
+  if (/jacket|coat|parka|puffer|blazer|raincoat|gilet|fleece/.test(l)) return "jacket";
+  if (/shoe|boot|trainer|sneaker|heel|loafer|sandal/.test(l)) return "shoes";
+  if (/dress/.test(l)) return "dress";
+  if (/jean|trouser|pant|skirt|short|chino|legging/.test(l)) return "bottom";
+  if (/tee|t-shirt|shirt|top|jumper|hoodie|sweat|knit|blouse|cardigan/.test(l)) return "top";
+  return null;
+};
+const COLORS: Record<string, string> = { black: "#1d1d1f", white: "#f2f2f0", navy: "#22324f", blue: "#2c4a74", grey: "#7a7a7c", gray: "#7a7a7c", green: "#3f5a3a", khaki: "#6f7146", brown: "#6b4a32", beige: "#d8c8a8", cream: "#efe4cf", red: "#9b2d30", pink: "#e8a0b0", yellow: "#e8c547", olive: "#5c5f36" };
+const guessColor = (n: string) => { const m = n.toLowerCase().match(new RegExp(`\\b(${Object.keys(COLORS).join("|")})\\b`)); return m ? COLORS[m[1]] : null; };
+
 export default function AddClothes({ onClose, initialMode = "item", onAdded, onQueued }: { onClose: () => void; initialMode?: Mode; onAdded?: (n: number) => void; onQueued?: (mode: Mode) => void }) {
   const { profile, reload, toast } = useRail();
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -45,7 +57,9 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
       if (error) throw error;
       setDemo(!!data.demo);
       if (data.error && !data.items?.length) setErr(data.error);
-      setFound((data.items ?? []).map((x: Omit<Found, "keep">) => ({ ...x, keep: true })));
+      // Without the AI key the server can't see the photo: keep the photo and let the person name it, never guess.
+      if (data.demo) setFound([{ name: "", category: "top", color: "#8a8a8a", keep: true }]);
+      else setFound((data.items ?? []).map((x: Omit<Found, "keep">) => ({ ...x, keep: true })));
     } catch (e) {
       setErr("Couldn't read that photo. Try again.");
       console.error(e);
@@ -106,14 +120,14 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
       ) : (
         <div style={{ flex: 1, background: "#fff", color: "var(--ink)", borderRadius: "26px 26px 0 0", display: "flex", flexDirection: "column" }}>
           <div className="scroll" style={{ paddingTop: 18 }}>
-            <div><div className="lbl" style={{ color: "var(--accentInk)" }}>Rail found</div><div style={{ font: "800 24px Inter" }}>{found.length} item{found.length === 1 ? "" : "s"}</div>
-              {demo && <div className="t2" style={{ marginTop: 4 }}>Demo mode: AI key not set, so these are example results.</div>}</div>
+            <div><div className="lbl" style={{ color: "var(--accentInk)" }}>{demo ? "Your photo" : "Rail found"}</div><div style={{ font: "800 24px Inter" }}>{demo ? "What is it?" : `${found.length} item${found.length === 1 ? "" : "s"}`}</div>
+              {demo && <div className="t2" style={{ marginTop: 4 }}>Rail's AI isn't switched on yet, so it can't recognise photos. Tell it what this is and it'll use your photo.</div>}</div>
             {found.length === 0 && <div className="empty">Couldn't spot any clothes. Try another photo.</div>}
             {found.map((f, i) => (
               <div key={i} className="wcard row" style={{ opacity: f.keep ? 1 : 0.45 }}>
-                <div className="th"><ClothSvg type={clothType({ name: f.name, category: f.category, waterproof: !!f.waterproof })} color={f.color} /></div>
+                <div className="th">{photo && found.length === 1 ? <img src={"data:image/jpeg;base64," + photo} alt="" /> : <ClothSvg type={clothType({ name: f.name, category: f.category, waterproof: !!f.waterproof })} color={f.color} />}</div>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <input className="inp" style={{ height: 38 }} value={f.name} aria-label="Name" onChange={(e) => update(i, { name: e.target.value })} />
+                  <input className="inp" style={{ height: 38 }} value={f.name} aria-label="Name" placeholder="e.g. Black rain jacket" autoFocus={demo} onChange={(e) => { const name = e.target.value; const c = guessCat(name); update(i, { name, ...(c ? { category: c, waterproof: /rain|waterproof|mac\b/i.test(name) } : {}), color: guessColor(name) ?? f.color }); }} />
                   <select className="inp" style={{ height: 36 }} value={f.category} aria-label="Type" onChange={(e) => update(i, { category: e.target.value as Category })}>
                     {["top", "bottom", "jacket", "shoes", "dress", "other"].map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
@@ -124,7 +138,7 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded, onQ
           </div>
           <div style={{ padding: "10px 18px calc(16px + var(--sab))", display: "flex", gap: 10, borderTop: "1px solid var(--line)" }}>
             <button className="btn g" style={{ height: 54 }} onClick={() => { setFound(null); setPhoto(null); }}>Retake</button>
-            <button className="btn big" style={{ flex: 1 }} disabled={busy || !found.some((f) => f.keep)} onClick={() => void save()}>{busy ? <span className="spin" /> : `Add ${found.filter((f) => f.keep).length} to wardrobe`}</button>
+            <button className="btn big" style={{ flex: 1 }} disabled={busy || !found.some((f) => f.keep) || found.some((f) => f.keep && !f.name.trim())} onClick={() => void save()}>{busy ? <span className="spin" /> : `Add ${found.filter((f) => f.keep).length} to wardrobe`}</button>
           </div>
         </div>
       )}
