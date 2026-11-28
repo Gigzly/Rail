@@ -120,30 +120,40 @@ Deno.serve(async (req: Request) => {
 
   const auth = req.headers.get("Authorization") ?? "";
   if (body.mode === "tidy") {
-    // Scan photos the AI marked as poor (items.photo_source): turn each into a clean product shot of just that item.
+    // Items still without a proper photo (own first, then friends'), at most one attempt each:
+    // 1) a matching library photo (free), 2) a clean shot cut from their scan photo, 3) one from the description.
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
     const { data: u } = await db.auth.getUser();
     if (!u?.user) return json({ error: "Not signed in" }, 401);
-    const { data: items } = await db.from("items").select("id,name,brand,color_name,category,photo_source")
-      .eq("owner", u.user.id).not("photo_source", "is", null).is("image_url", null).limit(8);
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const { data: fr } = await admin.from("friendships").select("friend_id").eq("user_id", u.user.id);
+    const owners = [u.user.id, ...(fr ?? []).map((f: any) => f.friend_id)];
+    const { data: rows } = await admin.from("items").select("id,owner,name,brand,color_name,category,photo_source")
+      .in("owner", owners).is("image_url", null).eq("photo_tried", false).in("status", ["owned", "arriving", "lent", "listed"]).limit(20);
+    const items = (rows ?? []).sort((a: any, b: any) => Number(b.owner === u.user!.id) - Number(a.owner === u.user!.id)).slice(0, 8);
     let updated = 0, reused = 0;
-    await Promise.all((items ?? []).map(async (i: any) => {
+    await Promise.all(items.map(async (i: any) => {
       let url: string | null = null;
       try {
-        // Free first: a clean photo we already have of a matching item (same type, colour and details).
-        const { data: lib } = await db.rpc("rail_item_library_photo", { p_item: i.id });
-        if (typeof lib === "string" && lib) { await db.from("items").update({ image_url: lib, photo_source: null }).eq("id", i.id); reused++; return; }
-        const f = await fetch(i.photo_source, { signal: AbortSignal.timeout(10000) });
-        const b = new Uint8Array(await f.arrayBuffer());
-        let bin = ""; for (let k = 0; k < b.length; k += 0x8000) bin += String.fromCharCode(...b.subarray(k, k + 0x8000));
-        const img = await productShot(auth, i, `data:${f.headers.get("content-type") ?? "image/jpeg"};base64,${btoa(bin)}`);
-        url = img ? await saveImage(db, u.user!.id, img, "item") : null;
+        const { data: lib } = await admin.rpc("rail_library_photo", { p_name: i.name, p_category: i.category, p_color: i.color_name, p_exclude: i.id });
+        if (typeof lib === "string" && lib) { url = lib; reused++; }
+        else {
+          let photo: string | undefined;
+          if (i.photo_source) {
+            const f = await fetch(i.photo_source, { signal: AbortSignal.timeout(10000) });
+            const b = new Uint8Array(await f.arrayBuffer());
+            let bin = ""; for (let k = 0; k < b.length; k += 0x8000) bin += String.fromCharCode(...b.subarray(k, k + 0x8000));
+            photo = `data:${f.headers.get("content-type") ?? "image/jpeg"};base64,${btoa(bin)}`;
+          }
+          const img = await productShot(auth, i, photo);
+          url = img ? await saveImage(admin, i.owner, img, "item") : null;
+          if (url) updated++;
+        }
       } catch (e) { console.error("tidy", i.name, e); }
-      // Either way it's handled once: a failed shot leaves the clothing icon rather than the messy photo, and never retries forever.
-      await db.from("items").update({ image_url: url, photo_source: null }).eq("id", i.id);
-      if (url) updated++;
+      // One attempt only: a failure keeps the clothing icon and never retries (no runaway cost).
+      await admin.from("items").update({ image_url: url, photo_source: null, photo_tried: true }).eq("id", i.id);
     }));
-    return json({ updated, reused, tried: (items ?? []).length });
+    return json({ updated, reused, tried: items.length });
   }
   if (body.mode === "image" && !key) {
     // Real product photos via Lovable AI: cut out of the person's photo (photos[item_id]) or generated from the description.
