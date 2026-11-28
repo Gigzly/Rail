@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Cloth } from "../components/Cloth";
 import { Icon } from "../components/Icons";
 import { ApprovalCard, Header } from "../components/ui";
+import { ThreadList } from "./Messages";
 import { useRail } from "../store";
 import { dayName, eur, sb, timeStr } from "../supabase";
 
@@ -21,7 +22,7 @@ export default function BuySell() {
     const { error } = await sb.rpc("rail_send", { p_thread: rail.id, p_body: need.trim() });
     setSending(false);
     if (error) { toast("Couldn't send", error.message); return; }
-    setNeed(""); await reload(); setOpenThread(rail.id); setTab("messages");
+    setNeed(""); await reload(); setTab("chat");
   };
 
   return (
@@ -68,6 +69,8 @@ export default function BuySell() {
               })}
             </div>
           )}
+          <div className="sec"><b>Buyer chats</b><span>Rail replies for you</span></div>
+          <ThreadList kinds={["buyer"]} empty="No buyers yet." />
           <div className="t2" style={{ textAlign: "center", fontSize: 12 }}>Rail never sells below your lowest price or without asking. Vinted is simulated in this prototype.</div>
         </>}
 

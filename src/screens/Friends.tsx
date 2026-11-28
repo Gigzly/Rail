@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Cloth } from "../components/Cloth";
 import { Icon } from "../components/Icons";
 import { Header, Sheet } from "../components/ui";
+import { ThreadList } from "./Messages";
 import { useRail } from "../store";
 import { monthsSince, sb } from "../supabase";
 import type { Item } from "../types";
@@ -70,6 +71,8 @@ export default function Friends() {
             </button>
           ))}
         </div>
+        <div className="sec"><b>Chats</b><span>{friends.length} friends</span></div>
+        <ThreadList kinds={["friend"]} empty="No chats yet. Borrow something and Rail starts one." />
         <div className="search"><Icon name="search" /><input placeholder="Need something? e.g. black dress" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="sec"><b>Free to borrow</b><span>{shown.length} items</span></div>
         {shown.length === 0 && <div className="empty">Nothing matches. Try another search, or ask Rail in Messages.</div>}

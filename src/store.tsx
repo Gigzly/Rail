@@ -34,11 +34,12 @@ export function systemNotify(title: string, body?: string) {
 export function RailProvider({ uid, children }: { uid: string; children: ReactNode }) {
   const [d, setD] = useState<Data>(empty(uid));
   const [loaded, setLoaded] = useState(false);
-  const [tab, setTabRaw] = useState<Tab>(() => { try { return (sessionStorage.getItem("rail-tab") as Tab) || "home"; } catch { return "home"; } });
+  const [tab, setTabRaw] = useState<Tab>(() => { try { const v = sessionStorage.getItem("rail-tab") as Tab; return ["chat", "wardrobe", "sell", "friends"].includes(v) ? v : "chat"; } catch { return "chat"; } });
   const setTab = useCallback((t: Tab) => { setTabRaw(t); try { sessionStorage.setItem("rail-tab", t); } catch { /* storage blocked */ } }, []);
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seenNotices = useRef<Set<string> | null>(null);
+  const tabRef = useRef<Tab>("chat");
   const timer = useRef<number | undefined>();
 
   const toast = useCallback((title: string, body?: string) => {
@@ -65,7 +66,7 @@ export function RailProvider({ uid, children }: { uid: string; children: ReactNo
     const items = (it.data ?? []) as Item[];
     const notices = (no.data ?? []) as Notice[];
     if (seenNotices.current) {
-      for (const n of notices) if (!seenNotices.current.has(n.id)) { toast(n.title, n.body); systemNotify(n.title, n.body); }
+      for (const n of notices) if (!seenNotices.current.has(n.id)) { if (tabRef.current !== "chat") toast(n.title, n.body); systemNotify(n.title, n.body); }
     }
     seenNotices.current = new Set(notices.map((n) => n.id));
     setD({
@@ -100,6 +101,7 @@ export function RailProvider({ uid, children }: { uid: string; children: ReactNo
     await reload();
   }, [reload, toast]);
 
+  tabRef.current = tab;
   const value = useMemo<Ctx>(() => {
     const all = [...d.items, ...d.friendItems];
     return {

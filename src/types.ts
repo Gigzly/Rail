@@ -31,4 +31,4 @@ export type Purchase = { id: string; item_id: string | null; price: number; stat
 export type Thread = { id: string; kind: "rail" | "friend" | "buyer"; title: string; peer_id: string | null; listing_id: string | null; unread: number; updated_at: string };
 export type Message = { id: string; thread_id: string; sender: "rail" | "me" | "peer"; body: string; actions: { label: string; approval_id: string; decision: string }[] | null; created_at: string };
 export type Notice = { id: string; title: string; body: string; kind: string; link: string | null; read: boolean; created_at: string };
-export type Tab = "wardrobe" | "sell" | "home" | "messages" | "friends";
+export type Tab = "chat" | "wardrobe" | "sell" | "friends";

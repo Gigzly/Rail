@@ -55,23 +55,6 @@ export function Toasts() {
   );
 }
 
-const TABS: [Tab, string, string][] = [["wardrobe", "hanger", "Wardrobe"], ["sell", "tag", "Buy & Sell"], ["home", "home", "Home"], ["messages", "chat", "Messages"], ["friends", "users", "Friends"]];
-export function TabBar() {
-  const { tab, setTab, unreadMsgs, needsYou, setOpenThread } = useRail();
-  const badges: Partial<Record<Tab, number>> = { messages: unreadMsgs, home: needsYou.filter((a) => a.kind !== "offer").length, sell: needsYou.filter((a) => a.kind === "offer").length };
-  return (
-    <nav className="tabbar">
-      {TABS.map(([k, icon, label]) => (
-        <button key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => { setTab(k); setOpenThread(null); }} aria-label={label}>
-          <Icon name={icon} />
-          <span>{label}</span>
-          {!!badges[k] && <span className="badge">{badges[k]}</span>}
-        </button>
-      ))}
-    </nav>
-  );
-}
-
 export function NoticeSheet({ onClose }: { onClose: () => void }) {
   const { notices, setTab, reload } = useRail();
   const markRead = async () => { await sb.from("notifications").update({ read: true }).eq("read", false); await reload(); };
@@ -82,7 +65,7 @@ export function NoticeSheet({ onClose }: { onClose: () => void }) {
       <div>
         {notices.map((n) => (
           <button key={n.id} className="li" style={{ width: "100%", textAlign: "left" }}
-            onClick={() => { if (n.link) setTab(n.link as Tab); void markRead(); onClose(); }}>
+            onClick={() => { const l = n.link ?? "chat"; setTab((["wardrobe", "sell", "friends"].includes(l) ? l : "chat") as Tab); void markRead(); onClose(); }}>
             <div className="ib" style={{ background: n.kind === "needs_you" ? "var(--warnBg)" : n.kind === "done" ? "var(--okBg)" : "var(--surf)" }}><Logo size={18} /></div>
             <div style={{ flex: 1, minWidth: 0 }}><div className="t1" style={{ fontWeight: n.read ? 600 : 800 }}>{n.title}</div><div className="t2">{n.body}</div></div>
             <span className="t2" style={{ fontSize: 12 }}>{ago(n.created_at)}</span>

@@ -58,7 +58,7 @@ function EventCard({ ev }: { ev: RailEvent }) {
   );
 }
 
-function AddEvent({ onClose, day }: { onClose: () => void; day: Date }) {
+export function AddEvent({ onClose, day }: { onClose: () => void; day: Date }) {
   const { profile, reload, toast } = useRail();
   const [title, setTitle] = useState("");
   const pad = (n: number) => String(n).padStart(2, "0");

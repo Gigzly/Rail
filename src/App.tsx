@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { TabBar, Toasts } from "./components/ui";
+import { Toasts } from "./components/ui";
 import { RailProvider, useRail } from "./store";
 import { sb } from "./supabase";
 import Auth from "./screens/Auth";
 import BuySell from "./screens/BuySell";
 import Friends from "./screens/Friends";
-import Home from "./screens/Home";
-import Messages from "./screens/Messages";
+import ChatHome, { MenuFooter } from "./screens/ChatHome";
+import { OpenThread } from "./screens/Messages";
 import Onboarding from "./screens/Onboarding";
 import Wardrobe from "./screens/Wardrobe";
 
@@ -18,13 +18,13 @@ function Shell() {
   return (
     <>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }} data-tab={tab}>
-        {tab === "home" && <Home />}
+        {tab === "chat" && <ChatHome />}
         {tab === "wardrobe" && <Wardrobe />}
         {tab === "sell" && <BuySell />}
-        {tab === "messages" && <Messages />}
         {tab === "friends" && <Friends />}
       </div>
-      <TabBar />
+      {tab !== "chat" && <MenuFooter active={tab} />}
+      <OpenThread />
       <Toasts />
     </>
   );
