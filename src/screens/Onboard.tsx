@@ -22,8 +22,8 @@ export const Q: Record<(typeof STEPS)[number], string> = {
   vinted: "Should I sell for you on Vinted? I list your stuff, reply to buyers and arrange postage. You approve every sale.",
   budget: "How much can I spend for you each month without asking? Anything over that, I check with you first.",
   card: "Add a card so I can buy what you're missing. Nothing gets charged without your OK.",
-  autopilot: "Last one. How hands-off should I be?",
-  notify: "Turn on notifications so I can tell you when a friend says yes or something sells?",
+  autopilot: "Nearly done. How hands-off should I be?",
+  notify: "Last one: turn on notifications so I can tell you when a friend says yes or something sells?",
   done: "You're all set. Planning your week now…",
 };
 export const welcome = (name: string) => `Hey ${name}, I'm Rail, your wardrobe agent.\n\nI plan outfits around your week, borrow from friends, sell what you don't wear and buy what's missing. You approve, I do the work.\n\nSetup takes about two minutes. Ready?`;
@@ -50,7 +50,8 @@ export async function uploadPhoto(uid: string, b64: string, name = "me") {
 
 /** Tap the basics you own (fastest way to start). */
 export function StarterSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (n: number) => void }) {
-  const { reload, toast } = useRail();
+  const { reload, toast, items } = useRail();
+  const have = new Set(items.map((i) => i.name.toLowerCase()));
   const [owned, setOwned] = useState<Record<string, 0 | 1 | 2>>({});
   const [busy, setBusy] = useState(false);
   const count = Object.values(owned).filter(Boolean).length;
@@ -67,16 +68,17 @@ export function StarterSheet({ onClose, onAdded }: { onClose: () => void; onAdde
       <div className="g3">
         {BASICS.map((b) => {
           const s = owned[b.name] ?? 0;
+          const had = have.has(b.name.toLowerCase());
           return (
-            <button key={b.name} className={"pick" + (s === 1 ? " own" : s === 2 ? " rare" : "")} aria-pressed={s > 0}
+            <button key={b.name} className={"pick" + (had ? " had" : s === 1 ? " own" : s === 2 ? " rare" : "")} aria-pressed={s > 0} disabled={had}
               onClick={() => setOwned((o) => ({ ...o, [b.name]: (((o[b.name] ?? 0) + 1) % 3) as 0 | 1 | 2 }))}>
-              {s > 0 && <span className="tag">{s === 1 ? "Own" : "Rarely"}</span>}
+              {had ? <span className="tag">Added</span> : s > 0 && <span className="tag">{s === 1 ? "Own" : "Rarely"}</span>}
               <ClothSvg type={clothType({ ...b, waterproof: !!b.waterproof } as Pick<Item, "name" | "category" | "waterproof">)} color={b.color} />{b.name}
             </button>
           );
         })}
       </div>
-      <button className="btn big" disabled={busy || count === 0} onClick={() => void save()}>{busy ? <span className="spin" /> : `Add ${count || ""} item${count === 1 ? "" : "s"}`}</button>
+      <div className="sheetCta"><button className="btn big" disabled={busy || count === 0} onClick={() => void save()}>{busy ? <span className="spin" /> : `Add ${count || ""} item${count === 1 ? "" : "s"}`}</button></div>
     </Sheet>
   );
 }
@@ -116,7 +118,9 @@ export function CardSheet({ onClose, onDone }: { onClose: () => void; onDone: (l
   const [cvc, setCvc] = useState("");
   const [busy, setBusy] = useState(false);
   const digits = num.replace(/\D/g, "");
-  const expOk = /^(0[1-9]|1[0-2])\/\d\d$/.test(exp);
+  const expFmt = /^(0[1-9]|1[0-2])\/\d\d$/.test(exp);
+  const now = new Date(), yy = now.getFullYear() % 100, mm = now.getMonth() + 1;
+  const expOk = expFmt && (+exp.slice(3) > yy || (+exp.slice(3) === yy && +exp.slice(0, 2) >= mm));
   const ok = digits.length >= 13 && luhn(digits) && expOk && /^\d{3,4}$/.test(cvc);
   const save = async () => {
     setBusy(true);
@@ -135,6 +139,9 @@ export function CardSheet({ onClose, onDone }: { onClose: () => void; onDone: (l
         <label className="field" style={{ flex: 1 }}><span>CVC</span><input className="inp" id="card-cvc" inputMode="numeric" autoComplete="cc-csc" placeholder="123" value={cvc} onChange={(e) => setCvc(e.target.value.replace(/\D/g, "").slice(0, 4))} /></label>
       </div>
       {digits.length >= 13 && !luhn(digits) && <div className="err">That card number doesn't look right.</div>}
+      {exp.length === 5 && !expFmt && <div className="err">Expiry should be MM/YY.</div>}
+      {expFmt && !expOk && <div className="err">That card has expired.</div>}
+      {digits.length > 0 && digits.length < 13 && num.length > 10 && <div className="t2">Card numbers are 13–19 digits.</div>}
       <button className="btn big" disabled={busy || !ok} onClick={() => void save()}>{busy ? <span className="spin" /> : "Save card"}</button>
       <div className="note">In the full version your card is held by Stripe. Rail never stores the number.</div>
     </Sheet>
@@ -185,7 +192,8 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
   const addedClothes = async (n: number) => {
     if (!n) return;
     setTyping(true); await wait(600);
-    await say("rail", `Got ${n} item${n === 1 ? "" : "s"} in. You've got ${items.length + n} so far. Add more, or keep going?`);
+    await reload();
+    await say("rail", `Got ${n} item${n === 1 ? "" : "s"} in. Add more, or keep going?`);
     setTyping(false); await reload();
   };
 
@@ -217,12 +225,13 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
       </div>
     ); break;
     case "wardrobe": body = <Chips disabled={busy} opts={[
-      ...(items.length ? [["Next", () => void advance(`That's ${items.length} items for now`), true] as [string, () => void, boolean]] : []),
+      ...(items.length ? [["Next", () => void advance(`That's ${items.length} item${items.length === 1 ? "" : "s"} for now`), true] as [string, () => void, boolean]] : []),
       ["Film my wardrobe", () => setSheet("video"), !items.length], ["Scan a receipt", () => setSheet("receipt")], ["Snap an item", () => setSheet("item")], ["Tap what I own", () => setSheet("starter")],
     ]} />; break;
     case "calendar": body = <Chips disabled={busy} opts={[
       ["Connect Google Calendar", () => void advance("Connect Google Calendar", { calendar_connected: true }, "Google Calendar sync is still in beta, so I've loaded a sample week to show you how it works."), true],
       ["Use a sample week", () => void advance("Use a sample week", { calendar_connected: true })],
+      ["Skip", () => void advance("Skip for now", { calendar_connected: false }, "No problem. I'll still show you a sample week so you can see how it works.")],
     ]} />; break;
     case "vinted": body = <Chips disabled={busy} opts={[["Connect Vinted", () => setSheet("vinted"), true], ["Not now", () => void advance("Not now", {}, "No problem. You can connect it any time in your profile.")]]} />; break;
     case "budget": body = <Chips disabled={busy} opts={([[0, "€0 · always ask"], [25, "€25"], [50, "€50"], [100, "€100"]] as [number, string][]).map(([v, l], i) => [l, () => void advance(v ? `Up to €${v} a month` : "Always ask me first", { spend_limit: v }), i === 2] as [string, () => void, boolean])} />; break;

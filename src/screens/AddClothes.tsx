@@ -102,8 +102,8 @@ export default function AddClothes({ onClose, initialMode = "item", onAdded }: {
         <span style={{ font: "700 17px Inter" }}>Add to wardrobe</span><span style={{ width: 40 }} />
       </div>
       {!found ? (
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 22, padding: 24, textAlign: "center" }}>
-          <div style={{ width: "100%", maxWidth: 340, aspectRatio: "1", borderRadius: 28, background: "linear-gradient(160deg,#4a423b,#2b2521)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, padding: "12px 24px calc(20px + var(--sab))", textAlign: "center" }}>
+          <div style={{ width: "min(100%, 340px, 38dvh)", aspectRatio: "1", flex: "none", borderRadius: 28, background: "linear-gradient(160deg,#4a423b,#2b2521)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}>
             {photo && mode === "item" ? <img src={"data:image/jpeg;base64," + photo} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <div style={{ width: "50%", opacity: 0.9 }}><ClothSvg type={mode === "receipt" ? "tee" : "knit"} color="#EFE4CF" /></div>}
             {busy && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", flexDirection: "column", gap: 12, alignItems: "center", justifyContent: "center" }}><span className="spin" /><span style={{ font: "600 14px Inter" }}>Rail is looking…</span></div>}
           </div>

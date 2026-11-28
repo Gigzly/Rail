@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRail } from "../store";
 import { ago, eur, sb } from "../supabase";
 import type { Approval, Tab } from "../types";
@@ -6,6 +6,7 @@ import { Cloth, ClothSvg } from "./Cloth";
 import { Icon, Logo } from "./Icons";
 
 export function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   return (
     <div className="sheetWrap" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog">

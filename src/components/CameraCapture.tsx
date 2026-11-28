@@ -67,20 +67,20 @@ export default function CameraCapture({ title, hint, onCapture, onClose }: { tit
         {!shot && !err ? <button className="ib glass" onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))} aria-label="Switch camera"><Icon name="flip" /></button> : <span style={{ width: 40 }} />}
       </div>
       <div className="camView">
-        {shot ? <img src={"data:image/jpeg;base64," + shot} alt="Your photo" />
-          : err ? <div className="camErr"><Icon name="camera" size={34} /><div>{err}</div></div>
+        {err && !shot ? <div className="camErr"><Icon name="camera" size={34} /><div>{err}</div></div>
           : <>
-              <video ref={video} playsInline muted autoPlay style={{ transform: facing === "user" ? "scaleX(-1)" : undefined, opacity: ready ? 1 : 0 }} />
-              <svg className="guide" viewBox="0 0 200 400" preserveAspectRatio="xMidYMid meet" aria-hidden>
+              <video ref={video} playsInline muted autoPlay style={{ transform: facing === "user" ? "scaleX(-1)" : undefined, opacity: ready && !shot ? 1 : 0 }} />
+              {shot && <img className="camShot" src={"data:image/jpeg;base64," + shot} alt="Your photo" />}
+              {!shot && <svg className="guide" viewBox="0 0 200 400" preserveAspectRatio="xMidYMid meet" aria-hidden>
                 <path d="M100 28 a22 26 0 1 1 -0.1 0 Z M70 108 Q100 96 130 108 L148 150 L152 232 M70 108 L52 150 L48 232 M72 108 L70 238 L72 372 M128 108 L130 238 L128 372 M70 238 L130 238 M100 270 L100 372" fill="none" stroke="#fff" strokeWidth="2" strokeDasharray="5 6" opacity=".55" />
-              </svg>
-              {count !== null && <div className="countdown">{count}</div>}
+              </svg>}
+              {count !== null && !shot && <div className="countdown">{count}</div>}
             </>}
       </div>
       <div className="camHint">{shot ? "Happy with it?" : hint}</div>
       <div className="camBar">
         {shot ? <>
-          <button className="btn g" onClick={() => setShot(null)}>Retake</button>
+          <button className="btn g" onClick={() => { setShot(null); void video.current?.play().catch(() => undefined); }}>Retake</button>
           <button className="btn l" style={{ minWidth: 150 }} onClick={() => onCapture(shot)}>Use photo</button>
         </> : <>
           <label className="btn g s" style={{ background: "rgba(255,255,255,.1)", color: "#fff", borderColor: "transparent" }}>

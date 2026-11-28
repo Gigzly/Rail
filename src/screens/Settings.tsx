@@ -18,7 +18,8 @@ export default function Settings({ onClose }: { onClose: () => void }) {
   const save = async (patch: Record<string, unknown>) => { const { error } = await sb.from("profiles").update(patch).eq("id", p.id); if (error) toast("Couldn't save", error.message); await reload(); };
   const askNotify = async () => { if (typeof Notification === "undefined") return; setPerm(await Notification.requestPermission()); };
   const copy = async () => { try { await navigator.clipboard.writeText(p.friend_code); toast("Copied your code"); } catch { toast("Your code is " + p.friend_code); } };
-  const sizes = p.sizes ?? {};
+  const [sizes, setSizes] = useState<{ top?: string; bottom?: string; shoe?: string }>(p.sizes ?? {});
+  const pickSize = (k: "top" | "bottom" | "shoe", v: string) => setSizes((s) => { const n = { ...s, [k]: v }; void sb.from("profiles").update({ sizes: n }).eq("id", p.id).then(() => reload()); return n; });
 
   if (sub === "camera") return <CameraCapture title="Full-body photo" hint="Stand back so your whole body fits the outline." onClose={() => setSub(null)}
     onCapture={(b64) => void (async () => { setSub(null); try { const url = await uploadPhoto(p.id, b64); await save({ photo_url: url, avatar_mode: "photo" }); toast("Photo updated"); } catch (e) { toast("Couldn't upload", (e as Error).message); } })()} />;
@@ -48,7 +49,7 @@ export default function Settings({ onClose }: { onClose: () => void }) {
         <div className="grpT">Sizes</div>
         {(["top", "bottom", "shoe"] as const).map((k) => (
           <div key={k} className="field"><span>{{ top: "Tops", bottom: "Bottoms (waist)", shoe: "Shoes (EU)" }[k]}</span>
-            <div className="chips">{SIZES[k].map((v) => <button key={v} className={"chip" + (sizes[k] === v ? " on" : "")} onClick={() => void save({ sizes: { ...sizes, [k]: v } })}>{v}</button>)}</div></div>
+            <div className="chips">{SIZES[k].map((v) => <button key={v} className={"chip" + (sizes[k] === v ? " on" : "")} onClick={() => pickSize(k, v)}>{v}</button>)}</div></div>
         ))}
       </div>
 
