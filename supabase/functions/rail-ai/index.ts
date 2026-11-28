@@ -48,11 +48,14 @@ async function lovable(auth: string, body: Record<string, unknown>) {
 
 /** Studio product shot of one item: cut out of the person's own photo when we have it, otherwise generated from the description. */
 async function productShot(auth: string, it: { name: string; brand?: string | null; color_name?: string | null; category: string }, photo?: string) {
-  const what = [it.color_name, it.brand, it.name].filter(Boolean).join(" ");
+  // Don't repeat the colour ("Off-white Off-white polo" reads like the Off-White brand).
+  const colour = it.color_name && !it.name.toLowerCase().includes(it.color_name.toLowerCase()) ? it.color_name : null;
+  const what = [colour, it.brand, it.name].filter(Boolean).join(" ");
+  const noFakes = " Colour words such as off-white describe the colour, not a brand. Only show a logo or text if it is clearly visible on the garment in the photo; otherwise keep it plain.";
   const content: any[] = photo
-    ? [{ type: "text", text: `From this photo, make a clean e-commerce product photo of ONLY the ${what} (${it.category}). Keep its exact colour, fabric, print, logos and details. Show it laid flat or on an invisible mannequin, front view, centred, the whole garment visible, on a pure white background, soft studio lighting. No person, no hands, no hanger, no other items, no text.` },
+    ? [{ type: "text", text: `From this photo, make a clean e-commerce product photo of ONLY the ${what} (${it.category}). Keep its exact colour, fabric, print and details. Show it laid flat or on an invisible mannequin, front view, centred, the whole garment visible, on a pure white background, soft studio lighting. No person, no hands, no hanger, no other items, no added text.${noFakes}` },
        { type: "image_url", image_url: { url: photo.startsWith("data:") || photo.startsWith("http") ? photo : `data:image/jpeg;base64,${photo}` } }]
-    : [{ type: "text", text: `A clean e-commerce product photo of a ${what} (${it.category}), front view, laid flat or on an invisible mannequin, centred on a pure white background, soft studio lighting, realistic fabric. No person, no text, no logos unless part of the brand.` }];
+    : [{ type: "text", text: `A clean e-commerce product photo of a ${what} (${it.category}), front view, laid flat or on an invisible mannequin, centred on a pure white background, soft studio lighting, realistic fabric. No person, no text, no logos.` }];
   const data = await lovable(auth, { model: IMAGE_MODEL, modalities: ["image", "text"], messages: [{ role: "user", content }] });
   return data?.choices?.[0]?.message?.images?.[0]?.image_url?.url as string | undefined;
 }
@@ -123,10 +126,13 @@ Deno.serve(async (req: Request) => {
     if (!u?.user) return json({ error: "Not signed in" }, 401);
     const { data: items } = await db.from("items").select("id,name,brand,color_name,category,photo_source")
       .eq("owner", u.user.id).not("photo_source", "is", null).is("image_url", null).limit(8);
-    let updated = 0;
+    let updated = 0, reused = 0;
     await Promise.all((items ?? []).map(async (i: any) => {
       let url: string | null = null;
       try {
+        // Free first: a clean photo we already have of a matching item (same type, colour and details).
+        const { data: lib } = await db.rpc("rail_item_library_photo", { p_item: i.id });
+        if (typeof lib === "string" && lib) { await db.from("items").update({ image_url: lib, photo_source: null }).eq("id", i.id); reused++; return; }
         const f = await fetch(i.photo_source, { signal: AbortSignal.timeout(10000) });
         const b = new Uint8Array(await f.arrayBuffer());
         let bin = ""; for (let k = 0; k < b.length; k += 0x8000) bin += String.fromCharCode(...b.subarray(k, k + 0x8000));
@@ -137,7 +143,7 @@ Deno.serve(async (req: Request) => {
       await db.from("items").update({ image_url: url, photo_source: null }).eq("id", i.id);
       if (url) updated++;
     }));
-    return json({ updated, tried: (items ?? []).length });
+    return json({ updated, reused, tried: (items ?? []).length });
   }
   if (body.mode === "image" && !key) {
     // Real product photos via Lovable AI: cut out of the person's photo (photos[item_id]) or generated from the description.
@@ -151,6 +157,11 @@ Deno.serve(async (req: Request) => {
     for (let k = 0; k < todo.length; k += 4) {
       await Promise.all(todo.slice(k, k + 4).map(async (i: any) => {
         try {
+          if (!photos[i.id]) {
+            // No photo of their own: a matching library photo costs nothing.
+            const { data: lib } = await db.rpc("rail_item_library_photo", { p_item: i.id });
+            if (typeof lib === "string" && lib) { await db.from("items").update({ image_url: lib }).eq("id", i.id); updated++; return; }
+          }
           const img = await productShot(auth, i, photos[i.id]);
           const url = img ? await saveImage(db, u.user!.id, img, "item") : null;
           if (url) { await db.from("items").update({ image_url: url }).eq("id", i.id); updated++; }
@@ -171,7 +182,8 @@ Deno.serve(async (req: Request) => {
     let updated = 0;
     await Promise.all((items ?? []).filter((i: any) => !i.image_url).map(async (i: any) => {
       try {
-        const url = await findListingImage(client, i);
+        const { data: lib } = await db.rpc("rail_item_library_photo", { p_item: i.id });
+        const url = typeof lib === "string" && lib ? lib : await findListingImage(client, i);
         if (url) { await db.from("items").update({ image_url: url }).eq("id", i.id); updated++; }
       } catch (e) { console.error("image lookup", e); }
     }));
