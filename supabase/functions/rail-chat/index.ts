@@ -23,7 +23,7 @@ How you act:
 1. If they need, want or mention needing any clothing (for an event or not), IMMEDIATELY call find_item with the best query (colour + type, e.g. "white coat"). Never ask clarifying questions first: use their saved sizes and the context. find_item checks their wardrobe, then friends (free borrow), then sources a second-hand option on Vinted, and posts the concrete option with Borrow/Buy/No buttons. After it, add at most one short line, or nothing.
 2. If they mention an event or occasion with a day, also call add_plan so you plan the outfit for it.
 3. If they want a specific friend's item, call ask_to_borrow with that item's id from the context.
-4. If they ask what to wear, decide for them: name the exact outfit from their wardrobe in 1–2 sentences. If a piece is missing, call find_item for it in the same turn.
+4. Outfits live in their plan (my_week), which is what the app shows on the outfit card. If they ask what to wear on a day that has a plan, give exactly that planned outfit, word for word from my_week. If they want something different, or the day has no plan yet, pick the outfit from their wardrobe and call set_outfit for that day in the same turn, so the card matches what you say. Never describe an outfit that isn't saved in their plan. Work out dates from today in context ("next Thursday" is the coming Thursday). If a piece is missing, call find_item for it in the same turn.
 5. If they want to sell or clear out, call sell_unworn (or list_for_sale for named items).
 6. Anything that spends money is approved by their tap on the buttons the tools post. Everything else you just do.
 
@@ -53,11 +53,18 @@ function mergeSizes(old: any, input: Partial<Record<SizeKey, unknown>>) {
 }
 
 const TOOLS: any[] = [
-  { name: "find_item", description: "Find something for the person to wear: checks their own wardrobe, then friends' wardrobes (free borrow), then second-hand. Posts a message with approve buttons to the person.", input_schema: { type: "object", properties: { query: { type: "string", description: "What they need in their own words, keeping brand, model and style, e.g. 'black adidas sambas' or 'black rain jacket'" } }, required: ["query"], additionalProperties: false } },
+  { name: "find_item", description: "Find something for the person to wear: checks their own wardrobe, then friends' wardrobes (free borrow), then second-hand. Posts a message with approve buttons to the person.", input_schema: { type: "object", properties: {
+      query: { type: "string", description: "What they need in their own words, keeping brand, model and style, e.g. 'black adidas sambas' or 'blue short-sleeve t-shirt'. Fold in any correction from the conversation (\"no, short sleeve\")." },
+      category: { type: "string", enum: ["top", "bottom", "jacket", "shoes", "dress", "other"] },
+      color: { type: "string", description: "Plain colour word, or omit" },
+      style: { type: "string", description: "The ONE most specific word the item's name must contain: a model (samba, af1), a brand if no model, or a distinctive type/style (t-shirt, polo, chelsea, cargo, puffer). Omit for generic requests." },
+      name: { type: "string", description: "Short shop-style product name with colour, e.g. 'Blue Short-Sleeve T-Shirt', 'Black Adidas Samba OG'" },
+      waterproof: { type: "boolean" } }, required: ["query", "category", "name"], additionalProperties: false } },
   { name: "plan_week", description: "Re-plan outfits for the next 7 days from their calendar and the weather. Posts fixes for any gaps.", input_schema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "sell_unworn", description: "Scan for clothes unworn for 4+ months and offer to sell them. Posts its own message with buttons.", input_schema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "list_for_sale", description: "List specific items from their wardrobe for sale on Vinted.", input_schema: { type: "object", properties: { item_ids: { type: "array", items: { type: "string" } } }, required: ["item_ids"], additionalProperties: false } },
   { name: "ask_to_borrow", description: "Ask a friend to borrow one of their items (by item id from the friends' items in context).", input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"], additionalProperties: false } },
+  { name: "set_outfit", description: "Save the outfit for a day in the person's plan, so the outfit card in the app shows it. Updates that day's planned event, or creates one if the day has none. Use it whenever you choose or change an outfit.", input_schema: { type: "object", properties: { date: { type: "string", description: "The day, YYYY-MM-DD" }, item_ids: { type: "array", items: { type: "string" }, description: "Ids from my_wardrobe: at most one top (or dress), bottom, shoes and jacket" }, title: { type: "string", description: "What it's for, if the day has no plan yet, e.g. 'Thursday'" } }, required: ["date", "item_ids"], additionalProperties: false } },
   { name: "add_plan", description: "Add something to their calendar so Rail plans an outfit for it.", input_schema: { type: "object", properties: { title: { type: "string" }, starts_at: { type: "string", description: "ISO 8601 local date-time, e.g. 2026-11-29T19:30" }, rain: { type: "boolean" } }, required: ["title", "starts_at"], additionalProperties: false } },
   { name: "update_profile", description: "Save profile details the person tells you.", input_schema: { type: "object", properties: {
       sizes: { type: "object", description: "Every size they wear per type; several are fine (e.g. top [\"M\",\"L\"]). Sends the full list for a type, replacing the old one.", properties: {
@@ -92,11 +99,11 @@ async function photoForNewListing(db: any, uid: string, auth: string) {
 }
 /** Read what exactly they're after, so "black sambas" means Adidas Sambas, not any black shoe. Cheap, fast model; null on failure. */
 type Spec = { category?: string; color?: string; style?: string; name?: string; waterproof?: boolean };
-async function readSpec(auth: string, text: string): Promise<Spec | null> {
+async function readSpec(auth: string, text: string, recent = ""): Promise<Spec | null> {
   try {
     const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ model: CHAT_MODEL, messages: [
       { role: "system", content: "You turn a clothing request into a search spec. Reply with JSON only: {\"category\": one of top|bottom|jacket|shoes|dress|other (jumpers, shirts, tees, hoodies are top; coats are jacket; jeans, trousers, skirts are bottom; trainers, boots, heels are shoes), \"color\": a plain colour word or null, \"style\": the ONE most specific word an item's name must contain to count as a match, e.g. a model (samba, gazelle, 550, chuck), a brand when no model is given (nike, zara), or a distinctive style (chelsea, loafer, puffer, trench, cargo); null if the request is generic like 'black shoes' or 'a jacket', \"name\": a short shop-style product name with colour, brand and model when known (e.g. 'Black Adidas Samba OG', 'Navy Rain Jacket'), \"waterproof\": boolean}. Use real fashion knowledge: sambas are Adidas trainers, docs are Dr. Martens boots, AF1s are Nike Air Force 1 trainers, uggs are UGG boots." },
-      { role: "user", content: text },
+      { role: "user", content: recent ? `Earlier in the chat:\n${recent}\n\nTheir request now (it may correct or refine the earlier one): ${text}` : text },
     ] }) });
     if (!r.ok) return null;
     const out = String((await r.json())?.choices?.[0]?.message?.content ?? "");
@@ -133,14 +140,17 @@ Deno.serve(async (req: Request) => {
   // Acting, not chatting: "I need / want / looking for <item>" goes straight to the search, which
   // posts a concrete option (yours, a friend's to borrow, or a Vinted listing) with buttons.
   if (/\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text)) {
-    const spec = await readSpec(req.headers.get("Authorization") ?? "", text);
+    const { data: th } = await db.from("threads").select("id").eq("owner", uid).eq("kind", "rail").maybeSingle();
+    const { data: lastMsgs } = th ? await db.from("messages").select("sender,body").eq("thread_id", th.id).order("created_at", { ascending: false }).limit(6) : { data: [] as any[] };
+    const recent = (lastMsgs ?? []).reverse().map((m: any) => `${m.sender === "me" ? "Them" : "Rail"}: ${String(m.body).replace(/^\[img\]\S+\s*/, "").slice(0, 200)}`).join("\n");
+    const spec = await readSpec(req.headers.get("Authorization") ?? "", text, recent);
     const r = await db.rpc("rail_find", { p_body: text, p_spec: spec });
     if (!r.error && r.data !== "unknown_item") { later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return json({ ok: true, ai: false, engine: "direct" }); }
   }
 
   // ---- context ----
   const now = new Date();
-  const week = new Date(now.getTime() + 7 * 86400000).toISOString();
+  const week = new Date(now.getTime() + 14 * 86400000).toISOString();
   const [prof, items, events, fr, listings, approvals, thread] = await Promise.all([
     db.from("profiles").select("name,sizes,spend_limit,floor_pct,autopilot,balance,vinted_connected,vinted_username,calendar_connected,card_last4,avatar_mode,bootstrapped,onboard_step,friend_code").eq("id", uid).single(),
     db.from("items").select("id,owner,name,category,color_name,size,brand,status,last_worn,wear_count,waterproof,shareable"),
@@ -158,11 +168,11 @@ Deno.serve(async (req: Request) => {
     .map((i: any) => ({ id: i.id, owner: nameOf.get(i.owner), name: i.name, category: i.category, color: i.color_name, size: i.size }));
   const byId = new Map(mine.map((i: any) => [i.id, i.name]));
   const context = {
-    today: now.toISOString().slice(0, 16),
+    today: now.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Dublin" }) + " " + now.toISOString().slice(11, 16) + " UTC",
     me: prof.data,
     onboarding: prof.data ? !prof.data.bootstrapped : false,
     my_wardrobe: mine.map((i: any) => ({ id: i.id, name: i.name, category: i.category, color: i.color_name, size: i.size, brand: i.brand, status: i.status, last_worn: i.last_worn, wears: i.wear_count, waterproof: i.waterproof })),
-    my_week: (events.data ?? []).map((e: any) => ({ title: e.title, when: e.starts_at, rain: e.rain, temp: e.temp, status: e.status, outfit: Object.values(e.outfit ?? {}).map((id) => byId.get(id as string)).filter(Boolean) })),
+    my_week: (events.data ?? []).map((e: any) => ({ day: new Date(e.starts_at).toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "short", timeZone: "Europe/Dublin" }), date: new Date(e.starts_at).toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" }), title: e.title, when: e.starts_at, rain: e.rain, temp: e.temp, status: e.status, outfit: Object.values(e.outfit ?? {}).map((id) => byId.get(id as string)).filter(Boolean) })),
     friends: [...nameOf.values()],
     friends_items_free_to_borrow: friendItems.slice(0, 60),
     my_listings: (listings.data ?? []).map((l: any) => ({ item: byId.get(l.item_id), price: l.price, status: l.status, watchers: l.watchers })),
@@ -187,13 +197,40 @@ Deno.serve(async (req: Request) => {
 
   // ---- tools ----
   let posted = false;
+  let spoke = false; // set_outfit: the AI must still say the outfit
+  const POSTS = new Set(["find_item", "ask_to_borrow", "sell_unworn", "list_for_sale", "plan_week", "add_plan"]);
   const run = async (name: string, input: any): Promise<string> => {
     switch (name) {
-      case "find_item": { const q = String(input.query ?? ""); const r = await db.rpc("rail_find", { p_body: q, p_spec: await readSpec(req.headers.get("Authorization") ?? "", q) }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return "Posted to the person: " + r.data; }
+      case "find_item": { const q = String(input.query ?? ""); const spec = input.category ? { category: input.category, color: input.color ? String(input.color).toLowerCase() : undefined, style: input.style ? String(input.style).toLowerCase() : undefined, name: input.name, waterproof: input.waterproof } : await readSpec(req.headers.get("Authorization") ?? "", q); const r = await db.rpc("rail_find", { p_body: q, p_spec: spec }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return "Posted to the person: " + r.data; }
       case "plan_week": { const r = await db.rpc("rail_plan_week"); posted = true; return r.error ? "Error: " + r.error.message : "Planned. Days needing something: " + JSON.stringify(r.data); }
       case "sell_unworn": { const r = await db.rpc("rail_scan_unworn"); if (r.error) return "Error: " + r.error.message; if (r.data) posted = true; return "Items offered for sale: " + JSON.stringify(r.data); }
       case "list_for_sale": { const r = await db.rpc("rail_list_items", { p_items: input.item_ids ?? [] }); if (!r.error) posted = true; return r.error ? "Error: " + r.error.message : "Listed: " + JSON.stringify(r.data); }
       case "ask_to_borrow": { const r = await db.rpc("rail_request_borrow", { p_item: input.item_id }); if (r.error) return "Error: " + r.error.message; posted = true; return "Request sent, and the person has already been told in the chat. Don't repeat it."; }
+      case "set_outfit": {
+        spoke = true;
+        const date = String(input.date ?? "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "Error: date must be YYYY-MM-DD";
+        const own = new Map(mine.filter((i: any) => ["owned", "arriving", "lent"].includes(i.status)).map((i: any) => [i.id, i]));
+        const outfit: Record<string, string> = {};
+        for (const id of (input.item_ids ?? []) as string[]) {
+          const it: any = own.get(id); if (!it) continue;
+          const slot = it.category === "dress" ? "top" : it.category;
+          if (["top", "bottom", "shoes", "jacket"].includes(slot) && !outfit[slot]) outfit[slot] = id;
+        }
+        if (!Object.keys(outfit).length) return "Error: none of those ids are in their wardrobe";
+        // That day (Dublin is on UTC in winter): find its plan, else create one at midday.
+        const startOfDay = new Date(`${date}T00:00:00Z`), endOfDay = new Date(startOfDay.getTime() + 86400000);
+        const { data: evs } = await db.from("events").select("id,status,kind,starts_at").eq("owner", uid).gte("starts_at", startOfDay.toISOString()).lt("starts_at", endOfDay.toISOString()).order("starts_at");
+        const ev = (evs ?? []).find((e: any) => e.status !== "errand");
+        if (ev) {
+          const r = await db.from("events").update({ outfit, status: "ready" }).eq("id", ev.id);
+          if (r.error) return "Error: " + r.error.message;
+        } else {
+          const r = await db.from("events").insert({ owner: uid, title: String(input.title || new Date(`${date}T12:00:00Z`).toLocaleDateString("en-IE", { weekday: "long" })).slice(0, 80), starts_at: `${date}T12:00:00Z`, rain: false, temp: 11, wx: "☁️", kind: "casual", status: "ready", outfit });
+          if (r.error) return "Error: " + r.error.message;
+        }
+        return "Saved to their plan for " + date + ": " + Object.values(outfit).map((id) => (own.get(id) as any).name).join(", ") + ". The outfit card now shows it.";
+      }
       case "add_plan": {
         const starts = new Date(String(input.starts_at)); if (isNaN(starts.getTime())) return "Error: bad date";
         const rain = !!input.rain;
@@ -238,6 +275,7 @@ Deno.serve(async (req: Request) => {
           try { out = await run(c.function?.name, args); } catch (e) { out = "Error: " + (e as Error).message; }
           msgs.push({ role: "tool", tool_call_id: c.id, content: out });
         }
+        if (posted && m.tool_calls.every((c: any) => POSTS.has(c.function?.name))) break;
       }
     } else {
     const client = new Anthropic({ apiKey: key });
@@ -264,6 +302,7 @@ Deno.serve(async (req: Request) => {
         catch (e) { return { type: "tool_result", tool_use_id: b.id, content: "Error: " + (e as Error).message, is_error: true }; }
       }));
       messages.push({ role: "user", content: results as any });
+      if (posted && uses.every((b: any) => POSTS.has(b.name))) break;
     }
     }
   } catch (e) {
@@ -273,7 +312,7 @@ Deno.serve(async (req: Request) => {
   }
   reply = reply.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#+\s*/gm, "").trim();
   // If a tool already posted the result (with its buttons), don't add a second message saying the same thing.
-  if (reply && !posted) await db.rpc("rail_ob", { p_sender: "rail", p_body: reply });
+  if (reply && (!posted || spoke)) await db.rpc("rail_ob", { p_sender: "rail", p_body: reply });
   else if (!reply && !posted) await db.rpc("rail_ob", { p_sender: "rail", p_body: "Done." });
   return json({ ok: true, ai: true, engine });
 });

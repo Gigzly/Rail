@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Cloth } from "../components/Cloth";
 import { Icon } from "../components/Icons";
 import { ApprovalCard, Header } from "../components/ui";
-import { ThreadList } from "./Messages";
+import { queueAsk, ThreadList } from "./Messages";
 import { useRail } from "../store";
 import { dayName, eur, sb, timeStr } from "../supabase";
 
@@ -15,14 +15,11 @@ export default function BuySell() {
   const sold = listings.filter((l) => l.status === "sold");
   const earned = sold.reduce((s, l) => s + Number(l.sold_price ?? 0), 0);
 
+  // Hand the request to Rail's chat, which sends it through the same AI search as typing it there.
   const ask = async () => {
-    const rail = threads.find((t) => t.kind === "rail");
-    if (!rail || !need.trim()) return;
-    setSending(true);
-    const { error } = await sb.rpc("rail_send", { p_thread: rail.id, p_body: need.trim() });
-    setSending(false);
-    if (error) { toast("Couldn't send", error.message); return; }
-    setNeed(""); await reload(); setTab("chat");
+    if (!need.trim()) return;
+    queueAsk(need.trim());
+    setNeed(""); setTab("chat");
   };
 
   return (

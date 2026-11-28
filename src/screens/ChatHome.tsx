@@ -7,7 +7,7 @@ import { dayName, sameDay, sb, timeStr } from "../supabase";
 import type { RailEvent } from "../types";
 import AddClothes from "./AddClothes";
 import { AddEvent } from "./Home";
-import { ChatLog, Typing, useAskRail } from "./Messages";
+import { ChatLog, takeQueuedAsk, Typing, useAskRail } from "./Messages";
 import { OnboardAsk, STEPS, welcome } from "./Onboard";
 import Settings from "./Settings";
 
@@ -145,6 +145,8 @@ export default function ChatHome() {
   const { threads, profile, messages, reload } = useRail();
   const rail = threads.find((t) => t.kind === "rail");
   const { ask, thinking, pending } = useAskRail();
+  // Sent from Buy & Sell: ask it here so it shows in order, with the typing dots, through the AI search.
+  useEffect(() => { const t = takeQueuedAsk(); if (t) void ask(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [obTyping, setObTyping] = useState(false);
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<"bar" | "toMenu" | "menu" | "toBar">("bar");

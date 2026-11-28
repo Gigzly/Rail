@@ -111,6 +111,11 @@ export function useSend(t: Thread | undefined) {
   };
 }
 
+/** A request typed elsewhere (e.g. Buy & Sell) that the chat sends as soon as it opens, through the same AI path. */
+let queuedAsk: string | null = null;
+export const queueAsk = (text: string) => { queuedAsk = text; };
+export const takeQueuedAsk = () => { const t = queuedAsk; queuedAsk = null; return t; };
+
 /** Send to Rail: post the message, then let the AI (or keyword fallback) reply and act. */
 export function useAskRail() {
   const { reload, toast } = useRail();

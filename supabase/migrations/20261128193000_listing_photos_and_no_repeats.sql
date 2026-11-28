@@ -1,0 +1,8 @@
+-- Applied to rail-hackathon on 28 Nov via the Supabase MCP (see migrations "listing_photo_must_match" and
+-- "rail_find_skip_already_offered"):
+-- 1) rail_source_listing never reuses a random photo: only a photo of the same garment type (t-shirt, jumper...)
+--    in the same colour, or of the same specific style. Otherwise the photo is left empty and rail-chat makes a
+--    matching product photo once, which later searches reuse.
+-- 2) rail_find skips Vinted listings and friends' items it already offered the person in the last 2 hours, so a
+--    correction like "no, short sleeve" finds something new.
+-- The live definitions are the source of truth: select pg_get_functiondef('public.rail_find(text,jsonb)'::regprocedure);
