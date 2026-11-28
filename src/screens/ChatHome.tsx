@@ -46,13 +46,13 @@ function OutfitOfTheDay() {
 
   return (
     <div style={{ padding: "0 14px 10px", flex: "none" }}>
-      <div className="card row" style={{ gap: 12, padding: 12, alignItems: "stretch", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
-        <Avatar w={78} h={124} rain={ev?.rain} photo={profile!.avatar_mode === "photo" ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />
+      <div className="card row" style={{ gap: 10, padding: 10, alignItems: "stretch", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
+        <Avatar w={64} h={100} rain={ev?.rain} photo={profile!.avatar_mode === "photo" ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
           <div className="row" style={{ gap: 4 }}>
             {days.map((d) => (
               <button key={d.toISOString()} onClick={() => setSel(d)} aria-label={d.toDateString()}
-                style={{ flex: 1, padding: "4px 0", borderRadius: 9, background: sameDay(d, day) ? "var(--ink)" : "#fff", color: sameDay(d, day) ? "#fff" : "var(--muted)", font: "700 11px Inter", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                style={{ flex: sameDay(d, days[0]) ? 1.7 : 1, minWidth: 0, padding: "4px 0", borderRadius: 9, background: sameDay(d, day) ? "var(--ink)" : "#fff", color: sameDay(d, day) ? "#fff" : "var(--muted)", font: "700 11px Inter", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
                 {sameDay(d, days[0]) ? "Today" : dayName(d).slice(0, 2)}
                 <i style={{ width: 5, height: 5, borderRadius: 3, background: dot(d) }} />
               </button>
@@ -105,7 +105,7 @@ export function MenuFooter({ active, onHome, anim }: { active: string; onHome?: 
 export default function ChatHome() {
   const { threads, profile, messages, reload } = useRail();
   const rail = threads.find((t) => t.kind === "rail");
-  const { ask, thinking } = useAskRail();
+  const { ask, thinking, pending } = useAskRail();
   const [obTyping, setObTyping] = useState(false);
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<"bar" | "toMenu" | "menu" | "toBar">("bar");
@@ -135,8 +135,8 @@ export default function ChatHome() {
     void sb.rpc("rail_ob", { p_sender: "rail", p_body: welcome(profile!.name) }).then(() => reload());
   }, [onboarding, rail, messages, profile, reload]);
 
-  const openMenu = () => { setPhase("toMenu"); window.setTimeout(() => setPhase("menu"), 200); };
-  const closeMenu = () => { setPhase("toBar"); window.setTimeout(() => setPhase("bar"), 200); };
+  const openMenu = () => { if (phase !== "bar") return; setPhase("toMenu"); window.setTimeout(() => setPhase("menu"), 200); };
+  const closeMenu = () => { if (phase !== "menu") return; setPhase("toBar"); window.setTimeout(() => setPhase("bar"), 200); };
   const step = profile ? STEPS[Math.min(profile.onboard_step, STEPS.length - 1)] : "welcome";
 
   return (
@@ -150,7 +150,7 @@ export default function ChatHome() {
       </div>
       <div className="satCover" />
       <ChatLog t={rail} onScrollDir={setHideTop} padTop={topH}
-        after={<>{(thinking || obTyping) && <Typing />}{onboarding && rail && !obTyping && <OnboardAsk key={step} setTyping={setObTyping} />}</>} />
+        after={<>{pending && <div className="bub mine">{pending}</div>}{(thinking || obTyping) && <Typing />}{onboarding && rail && !obTyping && <OnboardAsk key={step} setTyping={setObTyping} />}</>} />
       {phase === "menu" || phase === "toBar" ? (
         <MenuFooter active="chat" anim={phase === "toBar" ? "out" : "in"} onHome={closeMenu} />
       ) : (

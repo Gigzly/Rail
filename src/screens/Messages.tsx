@@ -28,30 +28,38 @@ function Body({ text }: { text: string }) {
 export function ChatLog({ t, onScrollDir, after, padTop }: { t: Thread | undefined; onScrollDir?: (down: boolean) => void; after?: ReactNode; padTop?: number }) {
   const { messages, approvals, respond, reload } = useRail();
   const [busy, setBusy] = useState<string | null>(null);
-  const end = useRef<HTMLDivElement>(null);
-  const lastY = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const stick = useRef(true); // follow new messages only while the reader is at the bottom
+  const last = useRef({ y: 0, h: 0, ch: 0 });
   const auto = useRef(0);
-  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+  const toBottom = () => { const el = box.current; if (!el) return; auto.current = Date.now() + 120; el.scrollTop = el.scrollHeight; };
+  const onScroll = () => {
+    const el = box.current!; const y = el.scrollTop, h = el.scrollHeight, ch = el.clientHeight;
+    const prev = last.current; last.current = { y, h, ch };
+    if (h !== prev.h || ch !== prev.ch || Date.now() < auto.current) return; // layout change or our own scroll, not the user
+    stick.current = h - ch - y < 80;
     if (!onScrollDir) return;
-    const y = e.currentTarget.scrollTop;
-    if (Date.now() < auto.current) { lastY.current = y; return; }
-    const dy = y - lastY.current;
-    if (y < 8) { onScrollDir(false); lastY.current = y; return; }
-    if (Math.abs(dy) < 12) return;
-    onScrollDir(dy > 0);
-    lastY.current = y;
+    if (y < 8) { onScrollDir(false); return; }
+    const dy = y - prev.y;
+    if (Math.abs(dy) >= 6) onScrollDir(dy > 0);
   };
   const msgs = t ? messages.filter((m) => m.thread_id === t.id) : [];
-  const box = useRef<HTMLDivElement>(null);
+  const lastMine = msgs.length > 0 && msgs[msgs.length - 1].sender === "me";
+  // Keep pinned to the bottom when content or the viewport (keyboard, header) changes size.
   useEffect(() => {
-    auto.current = Date.now() + 500;
-    const el = box.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: msgs.length > 1 ? "smooth" : "auto" });
-  }, [msgs.length, !!after]);
+    const el = box.current, c = inner.current; if (!el || !c) return;
+    const ro = new ResizeObserver(() => { if (stick.current) toBottom(); last.current = { y: el.scrollTop, h: el.scrollHeight, ch: el.clientHeight }; });
+    ro.observe(el); ro.observe(c);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => { if (lastMine) stick.current = true; if (stick.current) toBottom(); }, [msgs.length, lastMine, padTop]);
   useEffect(() => { if (t?.unread) void sb.rpc("rail_read_thread", { p_thread: t.id }).then(() => reload()); }, [t?.id, t?.unread, reload]);
   const tap = async (approval: string, decision: string) => { setBusy(approval + decision); await respond(approval, decision); setBusy(null); };
   const peerLabel = !t ? "" : t.kind === "buyer" ? t.title.split(" · ")[0] : t.title;
   return (
     <div className="chat" ref={box} onScroll={onScroll} style={padTop ? { paddingTop: padTop + 10 } : undefined}>
+      <div className="chatIn" ref={inner}>
       {msgs.map((m) => {
         const mine = m.sender === "me";
         const onBehalf = m.sender === "rail" && t!.kind !== "rail";
@@ -80,7 +88,7 @@ export function ChatLog({ t, onScrollDir, after, padTop }: { t: Thread | undefin
         );
       })}
       {after}
-      <div ref={end} style={{ height: 1, flex: "none" }} />
+      </div>
     </div>
   );
 }
@@ -99,12 +107,14 @@ export function useSend(t: Thread | undefined) {
 export function useAskRail() {
   const { reload, toast } = useRail();
   const [thinking, setThinking] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
   const ask = async (body: string) => {
     const text = body.trim(); if (!text) return;
+    setPending(text); setThinking(true);
     const { error } = await sb.rpc("rail_ob", { p_sender: "me", p_body: text });
-    if (error) { toast("Couldn't send", error.message); return; }
+    if (error) { setPending(null); setThinking(false); toast("Couldn't send", error.message); return; }
     await reload();
-    setThinking(true);
+    setPending(null);
     try {
       const r = await sb.functions.invoke("rail-chat", { body: { text } });
       if (r.error) throw r.error;
@@ -112,7 +122,7 @@ export function useAskRail() {
       await sb.rpc("rail_reply", { p_body: text });
     } finally { setThinking(false); await reload(); }
   };
-  return { ask, thinking };
+  return { ask, thinking, pending };
 }
 
 /** Full-screen chat with a friend or a buyer. */

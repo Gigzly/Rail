@@ -73,7 +73,7 @@ export default function Friends() {
         </div>
         <div className="sec"><b>Chats</b><span>{friends.length} friends</span></div>
         <ThreadList kinds={["friend"]} empty="No chats yet. Borrow something and Rail starts one." />
-        <div className="search"><Icon name="search" /><input placeholder="Need something? e.g. black dress" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="search"><Icon name="search" /><input placeholder="Search, e.g. black dress" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="sec"><b>Free to borrow</b><span>{shown.length} items</span></div>
         {shown.length === 0 && <div className="empty">Nothing matches. Try another search, or ask Rail in Messages.</div>}
         <div className="g3">

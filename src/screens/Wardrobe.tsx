@@ -76,7 +76,6 @@ export default function Wardrobe() {
           ))}
         </div>
       </div>
-      <button className="fab" aria-label="Add clothes with camera" onClick={() => setAdding(true)}><Icon name="camera" /></button>
       {open && <ItemSheet item={open} onClose={() => setOpen(null)} />}
       {adding && <AddClothes onClose={() => setAdding(false)} />}
     </>

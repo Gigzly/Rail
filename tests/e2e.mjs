@@ -148,7 +148,7 @@ await step("buy & sell shows listings + buyer chats", async () => {
 });
 await step("wardrobe: add via receipt", async () => {
   await menuTo("My wardrobe");
-  await page.getByRole("button", { name: "Add clothes with camera" }).last().click();
+  await page.getByRole("button", { name: "Add clothes", exact: true }).click();
   await page.getByRole("button", { name: "Receipt" }).click();
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   await page.setInputFiles(".cam input[type=file]", { name: "receipt.png", mimeType: "image/png", buffer: png });
