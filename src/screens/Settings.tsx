@@ -4,6 +4,8 @@ import CameraCapture from "../components/CameraCapture";
 import { Icon } from "../components/Icons";
 import { Sheet, Toggle } from "../components/ui";
 import { useRail } from "../store";
+import { disconnectGoogle, syncGoogle, type GoogleSyncResponse } from "../calendar";
+import { connectGoogle } from "../oauth";
 import { sb } from "../supabase";
 import { CardSheet, HAIRS, SKINS, uploadPhoto, VintedSheet } from "./Onboard";
 
@@ -18,6 +20,25 @@ export default function Settings({ onClose }: { onClose: () => void }) {
   const save = async (patch: Record<string, unknown>) => { const { error } = await sb.from("profiles").update(patch).eq("id", p.id); if (error) toast("Couldn't save", error.message); await reload(); };
   const askNotify = async () => { if (typeof Notification === "undefined") return; setPerm(await Notification.requestPermission()); };
   const copy = async () => { try { await navigator.clipboard.writeText(p.friend_code); toast("Copied your code"); } catch { toast("Your code is " + p.friend_code); } };
+  const google = p.calendar_google || p.gmail_connected;
+  const [gBusy, setGBusy] = useState(false);
+  const syncNow = async () => {
+    setGBusy(true);
+    const r: GoogleSyncResponse | null = await syncGoogle({ force: true }).catch(() => null);
+    setGBusy(false);
+    const cal = r?.calendar && "added" in r.calendar ? r.calendar : undefined;
+    const gm = r?.gmail && !("error" in r.gmail) ? r.gmail : undefined;
+    if (!r || r.error || r.reason) toast("Couldn't sync Google", r?.reason ?? r?.error ?? "Try again later.");
+    else toast("Google synced", [r.calendar && `${cal?.added ?? 0} new events`, gm?.skipped === "no_ai_key" ? "receipts need the AI key" : r.gmail && `${gm?.added ?? 0} new clothes from receipts`].filter(Boolean).join(", "));
+    await reload();
+  };
+  const unlinkGoogle = async () => {
+    setGBusy(true);
+    const error = await disconnectGoogle().then(() => null, (e: Error) => e);
+    setGBusy(false);
+    if (error) toast("Couldn't disconnect Google", "Try again."); else toast("Google disconnected", "Rail no longer reads your calendar or Gmail.");
+    await reload();
+  };
   const [sizes, setSizes] = useState<{ top?: string; bottom?: string; shoe?: string }>(p.sizes ?? {});
   const pickSize = (k: "top" | "bottom" | "shoe", v: string) => setSizes((s) => { const n = { ...s, [k]: v }; void sb.from("profiles").update({ sizes: n }).eq("id", p.id).then(() => reload()); return n; });
 
@@ -55,8 +76,12 @@ export default function Settings({ onClose }: { onClose: () => void }) {
 
       <div className="grp">
         <div className="grpT">Connections</div>
-        <div className="lrow"><div className="brandTile cal"><Icon name="cal" size={18} /></div><div style={{ flex: 1 }}><div className="t1">Calendar</div><div className="t2">{p.calendar_connected ? "Sample week (Google sync in beta)" : "Not connected"}</div></div>
-          <button className="btn g s" onClick={() => void save({ calendar_connected: !p.calendar_connected })}>{p.calendar_connected ? "Disconnect" : "Connect"}</button></div>
+        <div className="lrow"><div className="brandTile cal"><Icon name="cal" size={18} /></div><div style={{ flex: 1 }}><div className="t1">Google Calendar & Gmail</div>
+          <div className="t2">{google ? [p.calendar_google && "Calendar synced", p.gmail_connected && "receipts from Gmail"].filter(Boolean).join(" · ") : p.calendar_connected ? "Using a sample week" : "Not connected"}</div></div>
+          {google ? <div className="row" style={{ gap: 6 }}>
+              <button className="btn g s" disabled={gBusy} onClick={() => void syncNow()}>{gBusy ? <span className="spin" /> : "Sync"}</button>
+              <button className="btn g s" disabled={gBusy} onClick={() => void unlinkGoogle()}>Disconnect</button></div>
+            : <button className="btn s" onClick={() => void connectGoogle().catch((e: Error) => toast("Couldn't open Google", e.message))}>Connect</button>}</div>
         <div className="lrow"><div className="brandTile vin">V</div><div style={{ flex: 1 }}><div className="t1">Vinted</div><div className="t2">{p.vinted_connected ? `@${p.vinted_username ?? "connected"}` : "Not connected"}</div></div>
           {p.vinted_connected ? <button className="btn g s" onClick={() => void save({ vinted_connected: false, vinted_username: null })}>Disconnect</button> : <button className="btn s" onClick={() => setSub("vinted")}>Connect</button>}</div>
       </div>

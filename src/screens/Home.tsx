@@ -143,7 +143,7 @@ export default function Home() {
             </button>
           );
         })}
-        {profile && <div className="t2" style={{ textAlign: "center", fontSize: 12 }}>Weather and calendar are sample data in this prototype.</div>}
+        {profile && <div className="t2" style={{ textAlign: "center", fontSize: 12 }}>{profile.calendar_google ? "Events from your Google Calendar. Weather is sample data in this prototype." : "Weather and calendar are sample data in this prototype."}</div>}
       </div>
       {bell && <NoticeSheet onClose={() => setBell(false)} />}
       {settings && <Settings onClose={() => setSettings(false)} />}
