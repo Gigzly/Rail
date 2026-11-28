@@ -33,7 +33,7 @@ const PROMPT: Record<string, string> = {
   item: "The photo shows one piece of clothing or footwear. Identify it.",
   pile: "The photo shows several pieces of clothing laid out together. List every distinct item you can see.",
   receipt: "The photo is a shop receipt. List every clothing or footwear item bought. Use the line text to infer type, colour and size; expand abbreviations into plain names. Put the shop name in brand.",
-  video: "These photos are frames from a short video sweeping across someone's wardrobe. List every distinct clothing or footwear item you can see. Count each item once even if it appears in several frames.",
+  video: "These photos are frames, in order, from a short video sweeping across someone's wardrobe; neighbouring frames overlap. List every distinct clothing or footwear item you can see. Count each item once even if it appears in several frames.",
 };
 
 function clean(items: unknown): Item[] {
@@ -116,7 +116,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const mode = ["item", "pile", "receipt", "video"].includes(body.mode ?? "") ? body.mode! : "item";
-  const images = (body.images ?? []).slice(0, 8).filter((i) => i?.data && /^image\/(jpeg|png|webp)$/.test(i.media_type));
+  const images = (body.images ?? []).slice(0, mode === "video" ? 12 : 8).filter((i) => i?.data && /^image\/(jpeg|png|webp)$/.test(i.media_type));
   if (!key || images.length === 0) return json({ items: DEMO[mode], demo: true });
 
   const client = new Anthropic({ apiKey: key });
