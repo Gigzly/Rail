@@ -90,9 +90,9 @@ async function ogImage(page: string) {
 async function findListingImage(client: Anthropic, it: { name: string; brand: string | null; color_name: string | null }) {
   const q = [it.brand, it.color_name, it.name].filter(Boolean).join(" ");
   const res: any = await client.beta.messages.create({
-    model: "claude-opus-5-5",
-    max_tokens: 4000,
-    output_config: { effort: "low" },
+    model: "claude-sonnet-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "medium" },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 3 }],
@@ -237,9 +237,9 @@ async function lovableVision(auth: string, images: Img[], mode: string) {
 async function claudeVision(key: string, images: Img[], mode: string) {
   const client = new Anthropic({ apiKey: key });
   const response = await client.beta.messages.create({
-    model: "claude-opus-5-5",
-    max_tokens: 4000,
-    output_config: { effort: "low" },
+    model: "claude-sonnet-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "medium" },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     system: CATALOGUE,
