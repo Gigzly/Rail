@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Logo } from "../components/Icons";
+import { PersonPic } from "../components/ui";
 import { useRail } from "../store";
 import { ago, sb, timeStr } from "../supabase";
 import type { Thread } from "../types";
@@ -10,7 +11,7 @@ export function Pic({ t, size = 48 }: { t: Thread; size?: number }) {
   if (t.kind === "rail") return <div className="pp" style={{ ...st, background: "var(--accent)" }}><Logo size={size / 2} /></div>;
   if (t.kind === "buyer") return <div className="pp" style={{ ...st, background: "var(--vinBg)", color: "var(--vin)" }}>{t.title.slice(0, 2).toUpperCase()}</div>;
   const p = personById(t.peer_id);
-  return <div className="pp" style={{ ...st, background: p?.skin ?? "#ddd" }}>{t.title.slice(0, 2).toUpperCase()}</div>;
+  return <PersonPic p={p ?? { name: t.title }} size={size} />;
 }
 
 /** The conversation itself, with Rail's tap-to-approve buttons. */

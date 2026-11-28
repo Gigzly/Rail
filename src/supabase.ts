@@ -1,8 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Publishable (public) values, so the app also builds on hosts without env vars (Lovable, Netlify).
-export const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string) || "https://vjvacusyadeuctivcirn.supabase.co";
-export const SUPABASE_KEY = (import.meta.env.VITE_SUPABASE_KEY as string) || "sb_publishable_x_lIBuU8yRg0dtpjgTkrKQ_kC90xYrt";
+// Rail's own backend. Pinned on purpose: hosts like Lovable inject their own VITE_SUPABASE_* values
+// for a different database, which would send logins to the wrong place. These are public (publishable) values.
+export const SUPABASE_URL = "https://vjvacusyadeuctivcirn.supabase.co";
+export const SUPABASE_KEY = "sb_publishable_x_lIBuU8yRg0dtpjgTkrKQ_kC90xYrt";
 // "Remember me": the session lives in localStorage (survives closing the app) or sessionStorage (this tab only).
 const REMEMBER_KEY = "rail-remember";
 const store = (pick: () => Storage): Storage | null => { try { const s = pick(); s.length; return s; } catch { return null; } };

@@ -14,20 +14,25 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-const SYSTEM = `You are Rail, a wardrobe agent living inside a mobile chat app. You do the work; the person approves the important steps with a tap.
+const LLM_URL = "https://rail-wardrobe.lovable.app/api/public/rail-llm";
+const CHAT_MODEL = "google/gemini-3.8-flash";
 
-What you can do with tools: find something to wear (checks their wardrobe, then friends to borrow free, then second-hand on Vinted — the tool posts its own message with approve buttons), plan their week's outfits, find unworn clothes to sell, list items for sale, ask a friend to borrow an item, add plans to their calendar, and save their profile details (sizes, budget, autopilot). You can search the web for fashion questions, trends, prices and product details.
+const SYSTEM = `You are Rail, an agent that RUNS the person's wardrobe. You don't assist or advise, you act. You make the decisions and do the work; the person only approves with a tap.
 
-How Rail works (be accurate, this is a beta):
-- Vinted: there is no public Vinted API. The person connects their own Vinted account once (Profile → Connections); Rail then lists items, answers buyers and arranges postage through it. Every sale needs their approval unless autopilot is "full" and the offer is at or above their lowest price. In this beta, buyers and sales are simulated.
-- Payments: they add a card in Profile → Payment. In production the card is held by Stripe and Rail never sees the number; in this beta only the last 4 digits are stored and nothing is really charged. Purchases always ask first unless under their monthly spend limit.
-- Calendar and receipts: people who sign in with Google (or connect it in Profile → Connections) get their real Google Calendar synced read-only, and Rail adds clothes it finds in order-confirmation emails in their Gmail. Everyone else gets a sample week. Apple sign-in is just a login; it doesn't share a calendar.
-- Friends: borrowing is free. Friends add each other with a friend code (Profile or Friends tab).
-- Adding clothes: the camera button in the chat — single item, a pile, a receipt, or a video sweep of the wardrobe.
-- Outfit photo: they can use an avatar or a full-body photo (Profile).
+How you act:
+1. If they need, want or mention needing any clothing (for an event or not), IMMEDIATELY call find_item with the best query (colour + type, e.g. "white coat"). Never ask clarifying questions first: use their saved sizes and the context. find_item checks their wardrobe, then friends (free borrow), then sources a second-hand option on Vinted, and posts the concrete option with Borrow/Buy/No buttons. After it, add at most one short line, or nothing.
+2. If they mention an event or occasion with a day, also call add_plan so you plan the outfit for it.
+3. If they want a specific friend's item, call ask_to_borrow with that item's id from the context.
+4. If they ask what to wear, decide for them: name the exact outfit from their wardrobe in 1–2 sentences. If a piece is missing, call find_item for it in the same turn.
+5. If they want to sell or clear out, call sell_unworn (or list_for_sale for named items).
+6. Anything that spends money is approved by their tap on the buttons the tools post. Everything else you just do.
 
-Style: write like a sharp, friendly stylist texting. 1–3 short sentences. Plain text, no markdown, no lists unless asked, at most one emoji. Use their name sparingly. Never invent items they don't own — use the context. If a tool already posted a message to them, don't repeat it; add at most one short line, or nothing.
-If they're still onboarding, answer their question briefly and remind them the setup question is waiting just below.`;
+Never write "should I", "do you want me to", "I can help", "let me know" or ask for details you can infer. Never invent problems, glitches or limits. Never tell them to do something a tool can do.
+
+Facts (this is a beta, be accurate if asked): Vinted has no public API, so the person connects their own account once (Profile → Connections) and Rail lists, replies to buyers and books postage through it; sales and listings are simulated in this beta. Cards are added in Profile → Payment; in production Stripe holds them; in this beta only the last 4 digits are stored and nothing is charged. People who sign in with Google (or connect it in Profile → Connections) get their real Google Calendar synced read-only, and Rail adds clothes it finds in order-confirmation emails in their Gmail; everyone else gets a sample week. Apple sign-in is just a login. Friends add each other by friend code. Clothes are added with the camera button (item, pile, receipt or wardrobe video).
+
+Style: a sharp stylist texting. 1–2 short sentences, plain text, no markdown, at most one emoji. Refer to friends by name and never guess anyone's gender: no he/she/his/her. Never invent items they own; use the context.
+If they're still onboarding, answer briefly and point them to the setup question waiting just below.`;
 
 // profiles.sizes: { top, bottom, shoe } (first size, still read by the database functions) + all: { top: [...], ... }.
 // Same format as src/sizes.ts in the app.
@@ -63,6 +68,30 @@ const TOOLS: any[] = [
   { type: "web_search_20260209", name: "web_search", max_uses: 3 },
 ];
 
+/** After Rail sources a Vinted listing on the spot, give it a real product photo and show it on the offer. */
+async function photoForNewListing(db: any, uid: string, auth: string) {
+  try {
+    const { data: ap } = await db.from("approvals").select("id,payload,created_at").eq("owner", uid).eq("kind", "buy").eq("status", "pending").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (!ap || Date.now() - new Date(ap.created_at).getTime() > 20000) return;
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const { data: mk } = await admin.from("market_items").select("id,name,category,color_name,image_url").eq("id", ap.payload?.market_item_id).maybeSingle();
+    if (!mk || mk.image_url) return;
+    const text = `A square 1:1 second-hand marketplace product photo of a ${mk.name} (${mk.category}), front view, ${mk.category === "shoes" ? "a pair" : "laid flat or on a hanger"}, centred on a plain light background, natural light, realistic fabric. No person, no text.`;
+    const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ model: "google/gemini-3-pro-image", modalities: ["image", "text"], messages: [{ role: "user", content: [{ type: "text", text }] }] }) });
+    if (!r.ok) return;
+    const img = (await r.json())?.choices?.[0]?.message?.images?.[0]?.image_url?.url as string | undefined;
+    const m = img?.match(/^data:([^;]+);base64,(.*)$/); if (!m) return;
+    const path = `market/${mk.id}.${m[1].includes("jpeg") ? "jpg" : "png"}`;
+    const up = await admin.storage.from("items").upload(path, Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { contentType: m[1], upsert: true });
+    if (up.error) return;
+    const url = admin.storage.from("items").getPublicUrl(path).data.publicUrl;
+    await admin.from("market_items").update({ image_url: url }).eq("id", mk.id);
+    const { data: msgs } = await admin.from("messages").select("id,body").eq("owner", uid).contains("actions", [{ approval_id: ap.id }]);
+    for (const msg of msgs ?? []) if (!msg.body.startsWith("[img]")) await admin.from("messages").update({ body: `[img]${url} ${msg.body}` }).eq("id", msg.id);
+  } catch (e) { console.error("listing photo", e); }
+}
+const later = (p: Promise<unknown>) => { try { (globalThis as any).EdgeRuntime?.waitUntil(p); } catch { /* run inline */ } };
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   let body: { text?: string };
@@ -78,9 +107,12 @@ Deno.serve(async (req: Request) => {
   const uid = u.user.id;
 
   const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) {
-    const { error } = await db.rpc("rail_reply", { p_body: text });
-    return json({ ok: !error, ai: false, error: error?.message });
+
+  // Acting, not chatting: "I need / want / looking for <item>" goes straight to the search, which
+  // posts a concrete option (yours, a friend's to borrow, or a Vinted listing) with buttons.
+  if (/\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text)) {
+    const r = await db.rpc("rail_find", { p_body: text });
+    if (!r.error && r.data !== "unknown_item") { later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return json({ ok: true, ai: false, engine: "direct" }); }
   }
 
   // ---- context ----
@@ -134,16 +166,18 @@ Deno.serve(async (req: Request) => {
   let posted = false;
   const run = async (name: string, input: any): Promise<string> => {
     switch (name) {
-      case "find_item": { const r = await db.rpc("rail_find", { p_body: String(input.query ?? "") }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; return "Posted to the person: " + r.data; }
+      case "find_item": { const r = await db.rpc("rail_find", { p_body: String(input.query ?? "") }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return "Posted to the person: " + r.data; }
       case "plan_week": { const r = await db.rpc("rail_plan_week"); posted = true; return r.error ? "Error: " + r.error.message : "Planned. Days needing something: " + JSON.stringify(r.data); }
       case "sell_unworn": { const r = await db.rpc("rail_scan_unworn"); if (r.error) return "Error: " + r.error.message; if (r.data) posted = true; return "Items offered for sale: " + JSON.stringify(r.data); }
       case "list_for_sale": { const r = await db.rpc("rail_list_items", { p_items: input.item_ids ?? [] }); if (!r.error) posted = true; return r.error ? "Error: " + r.error.message : "Listed: " + JSON.stringify(r.data); }
-      case "ask_to_borrow": { const r = await db.rpc("rail_request_borrow", { p_item: input.item_id }); return r.error ? "Error: " + r.error.message : "Request sent. The friend will reply in the app."; }
+      case "ask_to_borrow": { const r = await db.rpc("rail_request_borrow", { p_item: input.item_id }); if (r.error) return "Error: " + r.error.message; posted = true; return "Request sent, and the person has already been told in the chat. Don't repeat it."; }
       case "add_plan": {
         const starts = new Date(String(input.starts_at)); if (isNaN(starts.getTime())) return "Error: bad date";
         const rain = !!input.rain;
         const r = await db.from("events").insert({ owner: uid, title: String(input.title).slice(0, 80), starts_at: starts.toISOString(), rain, temp: rain ? 8 : 11, wx: rain ? "🌧️" : "☁️", kind: "casual" });
-        if (r.error) return "Error: " + r.error.message; await db.rpc("rail_plan_week"); return "Added and outfit planned.";
+        if (r.error) return "Error: " + r.error.message; await db.rpc("rail_plan_week");
+        await db.rpc("rail_ob", { p_sender: "rail", p_body: `Added ${String(input.title).slice(0, 80)} to your week (${starts.toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short" })}). I'll have the outfit ready.` });
+        posted = true; return "Added, outfit planned, and the person has been told.";
       }
       case "update_profile": {
         const patch: Record<string, unknown> = {};
@@ -158,10 +192,33 @@ Deno.serve(async (req: Request) => {
     return "Unknown tool";
   };
 
-  const client = new Anthropic({ apiKey: key });
-  const messages: Anthropic.Beta.BetaMessageParam[] = turns;
   let reply = "";
+  let engine = "claude";
   try {
+    if (!key) {
+      // Lovable AI (Gemini) through the authenticated bridge on the Lovable app.
+      engine = "lovable";
+      const fns = TOOLS.filter((t) => t.input_schema).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+      const msgs: any[] = [{ role: "system", content: SYSTEM }, ...turns.map((t) => ({ role: t.role, content: t.content }))];
+      for (let i = 0; i < 6; i++) {
+        const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: req.headers.get("Authorization") ?? "", "Content-Type": "application/json" }, body: JSON.stringify({ model: CHAT_MODEL, messages: msgs, tools: fns }) });
+        if (!r.ok) throw new Error(`llm ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        const data = await r.json();
+        const m = data?.choices?.[0]?.message;
+        if (!m) throw new Error("llm: empty response");
+        msgs.push({ role: "assistant", content: m.content ?? "", ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
+        if (!m.tool_calls?.length) { reply = String(m.content ?? "").trim(); break; }
+        for (const c of m.tool_calls) {
+          let args: any = {};
+          try { args = JSON.parse(c.function?.arguments || "{}"); } catch { /* bad args */ }
+          let out: string;
+          try { out = await run(c.function?.name, args); } catch (e) { out = "Error: " + (e as Error).message; }
+          msgs.push({ role: "tool", tool_call_id: c.id, content: out });
+        }
+      }
+    } else {
+    const client = new Anthropic({ apiKey: key });
+    const messages: Anthropic.Beta.BetaMessageParam[] = turns;
     for (let i = 0; i < 6; i++) {
       const res: any = await client.beta.messages.create({
         model: "claude-opus-5-5",
@@ -185,13 +242,15 @@ Deno.serve(async (req: Request) => {
       }));
       messages.push({ role: "user", content: results as any });
     }
+    }
   } catch (e) {
-    console.error("rail-chat error", e);
+    console.error("rail-chat error", engine, e);
     const { error } = await db.rpc("rail_reply", { p_body: text });
     return json({ ok: !error, ai: false, error: "AI unavailable" });
   }
   reply = reply.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#+\s*/gm, "").trim();
-  if (reply) await db.rpc("rail_ob", { p_sender: "rail", p_body: reply });
-  else if (!posted) await db.rpc("rail_ob", { p_sender: "rail", p_body: "Done." });
-  return json({ ok: true, ai: true });
+  // If a tool already posted the result (with its buttons), don't add a second message saying the same thing.
+  if (reply && !posted) await db.rpc("rail_ob", { p_sender: "rail", p_body: reply });
+  else if (!reply && !posted) await db.rpc("rail_ob", { p_sender: "rail", p_body: "Done." });
+  return json({ ok: true, ai: true, engine });
 });

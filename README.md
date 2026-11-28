@@ -36,6 +36,10 @@ npm run dev          # or: npm run build && npm run preview
 NODE_PATH=$(npm root -g) node tests/e2e.mjs http://127.0.0.1:4173   # end-to-end test (17 steps)
 ```
 
+## CI
+Every PR to `main` runs [.github/workflows/ci.yml](.github/workflows/ci.yml) (about a minute): typecheck, unit tests (`tests/unit`, Node's built-in runner), production build, and `deno check` on the Supabase edge functions. Run the same web checks locally with `npm run ci`.
+The end-to-end test is not in CI because it signs up real accounts on the live Supabase project.
+
 ## Turn on real AI
 Supabase dashboard → Edge Functions → Secrets → add `ANTHROPIC_API_KEY`. No redeploy needed.
 

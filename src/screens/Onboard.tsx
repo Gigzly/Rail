@@ -9,6 +9,7 @@ import { sb } from "../supabase";
 import { SIZE_KEYS, SIZE_LABEL, SIZES, sizeList, sizeText, toggleSize, type Sizes } from "../sizes";
 import type { Category, Item } from "../types";
 import AddClothes, { type Mode } from "./AddClothes";
+import { BASIC_IMG } from "../catalog";
 
 export const SKINS = ["#F3D9C2", "#E4B994", "#C99A6E", "#9A6A47", "#5E3B28"];
 export const HAIRS = ["#1C1512", "#4A2F1F", "#8C5A33", "#D6B36E", "#8D8D8D"];
@@ -59,7 +60,7 @@ export function StarterSheet({ onClose, onAdded }: { onClose: () => void; onAdde
   const count = Object.values(owned).filter(Boolean).length;
   const save = async () => {
     setBusy(true);
-    const items = BASICS.filter((b) => owned[b.name]).map((b) => ({ ...b, source: "onboarding", rarely: owned[b.name] === 2 }));
+    const items = BASICS.filter((b) => owned[b.name]).map((b) => ({ ...b, source: "onboarding", rarely: owned[b.name] === 2, image_url: BASIC_IMG[b.name] ?? null }));
     const { error } = await sb.rpc("rail_add_items", { p_items: items });
     if (error) { toast("Couldn't add them", error.message); setBusy(false); return; }
     await reload(); onAdded(items.length); onClose();
@@ -75,7 +76,7 @@ export function StarterSheet({ onClose, onAdded }: { onClose: () => void; onAdde
             <button key={b.name} className={"pick" + (had ? " had" : s === 1 ? " own" : s === 2 ? " rare" : "")} aria-pressed={s > 0} disabled={had}
               onClick={() => setOwned((o) => ({ ...o, [b.name]: (((o[b.name] ?? 0) + 1) % 3) as 0 | 1 | 2 }))}>
               {had ? <span className="tag">Added</span> : s > 0 && <span className="tag">{s === 1 ? "Own" : "Rarely"}</span>}
-              <ClothSvg type={clothType({ ...b, waterproof: !!b.waterproof } as Pick<Item, "name" | "category" | "waterproof">)} color={b.color} />{b.name}
+              {BASIC_IMG[b.name] ? <img src={BASIC_IMG[b.name]} alt="" loading="lazy" /> : <ClothSvg type={clothType({ ...b, waterproof: !!b.waterproof } as Pick<Item, "name" | "category" | "waterproof">)} color={b.color} />}{b.name}
             </button>
           );
         })}
