@@ -1,4 +1,4 @@
-# Rail — your wardrobe, run for you
+# Rail
 
 Consumer AI agent for Vinted users (TES Startup Weekend 2026, Team 8).
 Rail plans your outfits around your week, borrows from friends, sells what you don't wear and buys what's missing. **You just approve.**
