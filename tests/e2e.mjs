@@ -54,7 +54,7 @@ await step("chat onboarding: live camera full-body photo", async () => {
   await page.locator(".chat").getByText(/What sizes do you wear/).waitFor({ timeout: 10000 });
 });
 await step("chat onboarding: sizes", async () => {
-  for (const v of ["M", "W32", "43"]) await page.locator(".askCard .chip", { hasText: new RegExp("^" + v + "$") }).first().click();
+  for (const v of ["M", "L", "W32", "43"]) await page.locator(".askCard .chip", { hasText: new RegExp("^" + v + "$") }).first().click();
   await page.getByRole("button", { name: "Save sizes" }).click();
   await page.locator(".chat").getByText(/Now your clothes/).waitFor({ timeout: 10000 });
 });

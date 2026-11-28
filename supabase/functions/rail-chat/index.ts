@@ -29,6 +29,24 @@ How Rail works (be accurate, this is a beta):
 Style: write like a sharp, friendly stylist texting. 1–3 short sentences. Plain text, no markdown, no lists unless asked, at most one emoji. Use their name sparingly. Never invent items they don't own — use the context. If a tool already posted a message to them, don't repeat it; add at most one short line, or nothing.
 If they're still onboarding, answer their question briefly and remind them the setup question is waiting just below.`;
 
+// profiles.sizes: { top, bottom, shoe } (first size, still read by the database functions) + all: { top: [...], ... }.
+// Same format as src/sizes.ts in the app.
+type SizeKey = "top" | "bottom" | "shoe";
+function mergeSizes(old: any, input: Partial<Record<SizeKey, unknown>>) {
+  const keys: SizeKey[] = ["top", "bottom", "shoe"];
+  const list = (k: SizeKey): string[] => {
+    const given = input[k];
+    if (Array.isArray(given) && given.length) return given.map((v) => String(v).trim().slice(0, 8)).filter(Boolean).slice(0, 6);
+    if (typeof given === "string" && given.trim()) return given.split(/[\/,]/).map((v) => v.trim()).filter(Boolean).slice(0, 6);
+    if (Array.isArray(old?.all?.[k]) && old.all[k].length) return old.all[k];
+    return old?.[k] ? [old[k]] : [];
+  };
+  const all = Object.fromEntries(keys.map((k) => [k, list(k)])) as Record<SizeKey, string[]>;
+  const out: Record<string, unknown> = { all };
+  for (const k of keys) if (all[k][0]) out[k] = all[k][0];
+  return out;
+}
+
 const TOOLS: any[] = [
   { name: "find_item", description: "Find something for the person to wear: checks their own wardrobe, then friends' wardrobes (free borrow), then second-hand. Posts a message with approve buttons to the person.", input_schema: { type: "object", properties: { query: { type: "string", description: "What they need, plainly, e.g. 'black rain jacket' or 'white trainers'" } }, required: ["query"], additionalProperties: false } },
   { name: "plan_week", description: "Re-plan outfits for the next 7 days from their calendar and the weather. Posts fixes for any gaps.", input_schema: { type: "object", properties: {}, additionalProperties: false } },
@@ -37,7 +55,8 @@ const TOOLS: any[] = [
   { name: "ask_to_borrow", description: "Ask a friend to borrow one of their items (by item id from the friends' items in context).", input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"], additionalProperties: false } },
   { name: "add_plan", description: "Add something to their calendar so Rail plans an outfit for it.", input_schema: { type: "object", properties: { title: { type: "string" }, starts_at: { type: "string", description: "ISO 8601 local date-time, e.g. 2026-11-29T19:30" }, rain: { type: "boolean" } }, required: ["title", "starts_at"], additionalProperties: false } },
   { name: "update_profile", description: "Save profile details the person tells you.", input_schema: { type: "object", properties: {
-      sizes: { type: "object", properties: { top: { type: "string" }, bottom: { type: "string" }, shoe: { type: "string" } }, additionalProperties: false },
+      sizes: { type: "object", description: "Every size they wear per type; several are fine (e.g. top [\"M\",\"L\"]). Sends the full list for a type, replacing the old one.", properties: {
+        top: { type: "array", items: { type: "string", description: "XS-XXL" } }, bottom: { type: "array", items: { type: "string", description: "Waist like W32" } }, shoe: { type: "array", items: { type: "string", description: "EU size like 43" } } }, additionalProperties: false },
       spend_limit: { type: "integer", description: "Monthly euros Rail may spend without asking" },
       floor_pct: { type: "integer", description: "Lowest sale price as % of asking (50-95)" },
       autopilot: { type: "string", enum: ["all", "money", "full"] } }, additionalProperties: false } },
@@ -128,7 +147,7 @@ Deno.serve(async (req: Request) => {
       }
       case "update_profile": {
         const patch: Record<string, unknown> = {};
-        if (input.sizes) patch.sizes = { ...(prof.data?.sizes ?? {}), ...input.sizes };
+        if (input.sizes) patch.sizes = mergeSizes(prof.data?.sizes, input.sizes);
         if (Number.isFinite(input.spend_limit)) patch.spend_limit = Math.max(0, Math.min(1000, input.spend_limit));
         if (Number.isFinite(input.floor_pct)) patch.floor_pct = Math.max(50, Math.min(95, input.floor_pct));
         if (["all", "money", "full"].includes(input.autopilot)) patch.autopilot = input.autopilot;

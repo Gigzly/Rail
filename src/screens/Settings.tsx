@@ -7,9 +7,9 @@ import { useRail } from "../store";
 import { disconnectGoogle, syncGoogle, type GoogleSyncResponse } from "../calendar";
 import { connectGoogle } from "../oauth";
 import { sb } from "../supabase";
+import { SIZE_KEYS, SIZE_LABEL, SIZES, sizeList, toggleSize, type SizeKey, type Sizes } from "../sizes";
 import { CardSheet, HAIRS, SKINS, uploadPhoto, VintedSheet } from "./Onboard";
 
-const SIZES = { top: ["XS", "S", "M", "L", "XL", "XXL"], bottom: ["W26", "W28", "W30", "W32", "W34", "W36"], shoe: ["36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46"] };
 
 /** Profile: look, sizes, connections, payment, autopilot, account. */
 export default function Settings({ onClose }: { onClose: () => void }) {
@@ -39,8 +39,14 @@ export default function Settings({ onClose }: { onClose: () => void }) {
     if (error) toast("Couldn't disconnect Google", "Try again."); else toast("Google disconnected", "Rail no longer reads your calendar or Gmail.");
     await reload();
   };
-  const [sizes, setSizes] = useState<{ top?: string; bottom?: string; shoe?: string }>(p.sizes ?? {});
-  const pickSize = (k: "top" | "bottom" | "shoe", v: string) => setSizes((s) => { const n = { ...s, [k]: v }; void sb.from("profiles").update({ sizes: n }).eq("id", p.id).then(() => reload()); return n; });
+  const [sizes, setSizes] = useState<Sizes>(p.sizes ?? {});
+  const pickSize = (k: SizeKey, v: string) => {
+    const cur = sizeList(sizes, k);
+    if (cur.length === 1 && cur[0] === v) { toast("Keep at least one size", `Pick another ${SIZE_LABEL[k].toLowerCase()} size first.`); return; }
+    const n = toggleSize(sizes, k, v);
+    setSizes(n);
+    void sb.from("profiles").update({ sizes: n }).eq("id", p.id).then(({ error }) => { if (error) toast("Couldn't save sizes", error.message); return reload(); });
+  };
 
   if (sub === "camera") return <CameraCapture title="Full-body photo" hint="Stand back so your whole body fits the outline." onClose={() => setSub(null)}
     onCapture={async (b64) => { const url = await uploadPhoto(p.id, b64); await save({ photo_url: url, avatar_mode: "photo" }); setSub(null); toast("Photo updated"); }} />;
@@ -68,9 +74,10 @@ export default function Settings({ onClose }: { onClose: () => void }) {
 
       <div className="grp">
         <div className="grpT">Sizes</div>
-        {(["top", "bottom", "shoe"] as const).map((k) => (
-          <div key={k} className="field"><span>{{ top: "Tops", bottom: "Bottoms (waist)", shoe: "Shoes (EU)" }[k]}</span>
-            <div className="chips">{SIZES[k].map((v) => <button key={v} className={"chip" + (sizes[k] === v ? " on" : "")} onClick={() => pickSize(k, v)}>{v}</button>)}</div></div>
+        <div className="t2" style={{ fontSize: 12.5 }}>Pick all that fit, e.g. M and L.</div>
+        {SIZE_KEYS.map((k) => (
+          <div key={k} className="field"><span>{SIZE_LABEL[k]}</span>
+            <div className="chips" role="group" aria-label={SIZE_LABEL[k]}>{SIZES[k].map((v) => { const on = sizeList(sizes, k).includes(v); return <button key={v} className={"chip" + (on ? " on" : "")} aria-pressed={on} onClick={() => pickSize(k, v)}>{v}</button>; })}</div></div>
         ))}
       </div>
 

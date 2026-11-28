@@ -6,6 +6,7 @@ import { Sheet } from "../components/ui";
 import { useRail } from "../store";
 import { connectGoogle } from "../oauth";
 import { sb } from "../supabase";
+import { SIZE_KEYS, SIZE_LABEL, SIZES, sizeList, sizeText, toggleSize, type Sizes } from "../sizes";
 import type { Category, Item } from "../types";
 import AddClothes, { type Mode } from "./AddClothes";
 
@@ -162,7 +163,7 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
   const [sheet, setSheet] = useState<null | "camera" | "vinted" | "card" | "starter" | "avatar" | Mode>(null);
   const [skin, setSkin] = useState(p.skin);
   const [hair, setHair] = useState(p.hair);
-  const [sizes, setSizes] = useState<{ top?: string; bottom?: string; shoe?: string }>(p.sizes ?? {});
+  const [sizes, setSizes] = useState<Sizes>(p.sizes ?? {});
 
   const say = (sender: "me" | "rail", body: string) => sb.rpc("rail_ob", { p_sender: sender, p_body: body });
   const advance = async (answer: string, patch: Record<string, unknown> = {}, note?: string) => {
@@ -198,7 +199,6 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
     setTyping(false); await reload();
   };
 
-  const SIZES = { top: ["XS", "S", "M", "L", "XL", "XXL"], bottom: ["W26", "W28", "W30", "W32", "W34", "W36"], shoe: ["36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46"] };
 
   let body: JSX.Element | null = null;
   switch (step) {
@@ -217,12 +217,13 @@ export function OnboardAsk({ setTyping }: { setTyping: (b: boolean) => void }) {
     ) : <Chips disabled={busy} opts={[["Take a full-body photo", () => setSheet("camera"), true], ["Use an avatar", () => setSheet("avatar")]]} />; break;
     case "sizes": body = (
       <div className="askCard">
-        {(["top", "bottom", "shoe"] as const).map((k) => (
-          <div key={k} className="field"><span>{{ top: "Tops", bottom: "Bottoms (waist)", shoe: "Shoes (EU)" }[k]}</span>
-            <div className="chips">{SIZES[k].map((v) => <button key={v} className={"chip" + (sizes[k] === v ? " on" : "")} onClick={() => setSizes((s) => ({ ...s, [k]: v }))}>{v}</button>)}</div></div>
+        <div className="t2" style={{ fontSize: 12.5 }}>Pick all that fit, e.g. M and L.</div>
+        {SIZE_KEYS.map((k) => (
+          <div key={k} className="field"><span>{SIZE_LABEL[k]}</span>
+            <div className="chips" role="group" aria-label={SIZE_LABEL[k]}>{SIZES[k].map((v) => { const on = sizeList(sizes, k).includes(v); return <button key={v} className={"chip" + (on ? " on" : "")} aria-pressed={on} onClick={() => setSizes((s) => toggleSize(s, k, v))}>{v}</button>; })}</div></div>
         ))}
-        <button className="btn s" disabled={busy || !sizes.top || !sizes.bottom || !sizes.shoe}
-          onClick={() => void advance(`Tops ${sizes.top} · Waist ${sizes.bottom!.replace("W", "")} · Shoes EU ${sizes.shoe}`, { sizes })}>Save sizes</button>
+        <button className="btn s" disabled={busy || SIZE_KEYS.some((k) => !sizeList(sizes, k).length)}
+          onClick={() => void advance(`Tops ${sizeText(sizes, "top")} · Waist ${sizeText(sizes, "bottom")} · Shoes EU ${sizeText(sizes, "shoe")}`, { sizes })}>Save sizes</button>
       </div>
     ); break;
     case "wardrobe": body = <Chips disabled={busy} opts={[
