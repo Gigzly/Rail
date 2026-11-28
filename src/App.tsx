@@ -4,6 +4,8 @@ import { Toasts } from "./components/ui";
 import { RailProvider, useRail } from "./store";
 import { sb } from "./supabase";
 import { useJobs } from "./jobs";
+import { syncGoogle } from "./calendar";
+import { finishOAuth, needsFinish } from "./oauth";
 import Auth from "./screens/Auth";
 import BuySell from "./screens/BuySell";
 import Friends from "./screens/Friends";
@@ -26,8 +28,12 @@ function JobBar() {
   );
 }
 
-function Shell() {
-  const { loaded, profile, tab } = useRail();
+function Shell({ warn }: { warn?: string }) {
+  const { loaded, profile, tab, reload, toast } = useRail();
+  useEffect(() => { if (warn) toast("Signed in, but Google isn't linked", warn); }, [warn, toast]);
+  const google = !!(profile?.calendar_google || profile?.gmail_connected);
+  // Pull fresh Google Calendar events and Gmail receipts when the app opens (the server skips it if it synced recently).
+  useEffect(() => { if (google) void syncGoogle().catch(() => undefined).then(() => reload()); }, [google, reload]);
   if (!loaded) return <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>;
   if (!profile) return <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>;
   if (!profile.bootstrapped) return <><ChatHome /><JobBar /><Toasts /></>;
@@ -49,6 +55,11 @@ function Shell() {
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [finishing, setFinishing] = useState<"busy" | string | null>(null);
+  const [warn, setWarn] = useState<string>();
+  const finish = (s: Session) => { setFinishing("busy"); void finishOAuth(s).then((r) => { setFinishing(r.fatal ?? null); setWarn(r.warn); }); };
+  // Back from Google/Apple: make sure the profile exists and Google Calendar/Gmail are linked before the app loads.
+  useEffect(() => { if (session && needsFinish(session)) finish(session); }, [session?.user.id, session?.provider_token]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     void sb.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
@@ -57,8 +68,15 @@ export default function App() {
   }, []);
   return (
     <div className="app">
-      {session === undefined ? null : session ? (
-        <RailProvider key={session.user.id} uid={session.user.id}><Shell /></RailProvider>
+      {session === undefined || finishing === "busy" ? (session !== undefined && <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>)
+      : session && finishing ? (
+        <div className="scroll" style={{ paddingTop: "calc(60px + var(--sat))", gap: 14 }}>
+          <div className="err" role="alert">{finishing}</div>
+          <button className="btn big" onClick={() => finish(session)}>Try again</button>
+          <button className="btn g big" onClick={() => { setFinishing(null); void sb.auth.signOut(); }}>Log out</button>
+        </div>
+      ) : session ? (
+        <RailProvider key={session.user.id} uid={session.user.id}><Shell warn={warn} /></RailProvider>
       ) : <Auth />}
     </div>
   );
