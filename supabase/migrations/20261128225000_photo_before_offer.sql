@@ -51,3 +51,7 @@ end $$;
 drop trigger if exists drop_sold_from_outfits on public.items;
 create trigger drop_sold_from_outfits after update of status on public.items
   for each row execute function public.rail_drop_sold_from_outfits();
+
+-- Wording: bought clothes may still be on the way.
+do $$ declare src text := pg_get_functiondef('public.rail_offer_replan()'::regprocedure); a text := ''' in your wardrobe now. Want me to work ''';
+begin if position(a in src) > 0 then execute replace(src, a, ''' yours now. Want me to work '''); end if; end $$;
