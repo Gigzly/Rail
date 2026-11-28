@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AvatarSvg } from "../components/Avatar";
-import CameraCapture from "../components/CameraCapture";
+import CameraCapture, { fileToJpeg } from "../components/CameraCapture";
 import { Icon } from "../components/Icons";
-import { Sheet, Toggle } from "../components/ui";
+import { PersonPic, Sheet, Toggle } from "../components/ui";
 import { useRail } from "../store";
 import { disconnectGoogle, syncGoogle, type GoogleSyncResponse } from "../calendar";
 import { connectGoogle } from "../oauth";
@@ -39,6 +39,16 @@ export default function Settings({ onClose }: { onClose: () => void }) {
     if (error) toast("Couldn't disconnect Google", "Try again."); else toast("Google disconnected", "Rail no longer reads your calendar or Gmail.");
     await reload();
   };
+  // Profile picture: what friends see. Separate from the full-body photo used for outfit try-ons.
+  const picRef = useRef<HTMLInputElement>(null);
+  const [picBusy, setPicBusy] = useState(false);
+  const pickPic = async (f?: File) => {
+    if (!f) return;
+    setPicBusy(true);
+    try { const url = await uploadPhoto(p.id, await fileToJpeg(f, 640), "avatar"); await save({ avatar_url: url }); toast("Profile picture updated"); }
+    catch (e) { toast("Couldn't use that photo", (e as Error).message); }
+    finally { setPicBusy(false); if (picRef.current) picRef.current.value = ""; }
+  };
   const [sizes, setSizes] = useState<Sizes>(p.sizes ?? {});
   const pickSize = (k: SizeKey, v: string) => {
     const cur = sizeList(sizes, k);
@@ -54,14 +64,24 @@ export default function Settings({ onClose }: { onClose: () => void }) {
   return (
     <Sheet onClose={onClose}>
       <div className="row" style={{ gap: 14 }}>
-        <div className="av" style={{ width: 64, height: 86, borderRadius: 14 }}>
-          {p.avatar_mode === "photo" && p.photo_url ? <img src={p.photo_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <AvatarSvg skin={p.skin} hair={p.hair} />}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}><b className="h2">{p.name}</b><div className="t2">Friend code <b style={{ color: "var(--ink)", letterSpacing: ".06em" }}>{p.friend_code}</b> <button className="linkBtn" onClick={() => void copy()}>Copy</button></div></div>
+        <button className="ppEdit" onClick={() => picRef.current?.click()} aria-label="Change profile picture" disabled={picBusy}>
+          <PersonPic p={p} size={72} />
+          <span className="ppCam">{picBusy ? <span className="spin" /> : <Icon name="camera" size={14} />}</span>
+        </button>
+        <input ref={picRef} type="file" accept="image/*" hidden onChange={(e) => void pickPic(e.target.files?.[0])} />
+        <div style={{ flex: 1, minWidth: 0 }}><b className="h2">{p.name}</b><div className="t2">Friend code <b style={{ color: "var(--ink)", letterSpacing: ".06em" }}>{p.friend_code}</b> <button className="linkBtn" onClick={() => void copy()}>Copy</button></div>
+          <div className="t2" style={{ marginTop: 2 }}><button className="linkBtn" style={{ marginLeft: 0 }} onClick={() => picRef.current?.click()}>{p.avatar_url ? "Change profile picture" : "Add profile picture"}</button>
+            {p.avatar_url && <> · <button className="linkBtn" onClick={() => void save({ avatar_url: null })}>Remove</button></>}</div></div>
       </div>
 
       <div className="grp">
         <div className="grpT">Outfit view</div>
+        <div className="row" style={{ gap: 12 }}>
+          <div className="av" style={{ width: 56, height: 76, borderRadius: 12, flex: "none" }}>
+            {p.avatar_mode === "photo" && p.photo_url ? <img src={p.photo_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <AvatarSvg skin={p.skin} hair={p.hair} />}
+          </div>
+          <div className="t2" style={{ fontSize: 12.5 }}>A full-body photo lets Rail show each outfit on you. Only you see it; friends see your profile picture.</div>
+        </div>
         <div className="seg">
           <button className={p.avatar_mode === "photo" ? "on" : ""} onClick={() => (p.photo_url ? void save({ avatar_mode: "photo" }) : setSub("camera"))}>My photo</button>
           <button className={p.avatar_mode !== "photo" ? "on" : ""} onClick={() => void save({ avatar_mode: "avatar" })}>Avatar</button>

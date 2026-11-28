@@ -53,7 +53,7 @@ function mergeSizes(old: any, input: Partial<Record<SizeKey, unknown>>) {
 }
 
 const TOOLS: any[] = [
-  { name: "find_item", description: "Find something for the person to wear: checks their own wardrobe, then friends' wardrobes (free borrow), then second-hand. Posts a message with approve buttons to the person.", input_schema: { type: "object", properties: { query: { type: "string", description: "What they need, plainly, e.g. 'black rain jacket' or 'white trainers'" } }, required: ["query"], additionalProperties: false } },
+  { name: "find_item", description: "Find something for the person to wear: checks their own wardrobe, then friends' wardrobes (free borrow), then second-hand. Posts a message with approve buttons to the person.", input_schema: { type: "object", properties: { query: { type: "string", description: "What they need in their own words, keeping brand, model and style, e.g. 'black adidas sambas' or 'black rain jacket'" } }, required: ["query"], additionalProperties: false } },
   { name: "plan_week", description: "Re-plan outfits for the next 7 days from their calendar and the weather. Posts fixes for any gaps.", input_schema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "sell_unworn", description: "Scan for clothes unworn for 4+ months and offer to sell them. Posts its own message with buttons.", input_schema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "list_for_sale", description: "List specific items from their wardrobe for sale on Vinted.", input_schema: { type: "object", properties: { item_ids: { type: "array", items: { type: "string" } } }, required: ["item_ids"], additionalProperties: false } },
@@ -90,6 +90,28 @@ async function photoForNewListing(db: any, uid: string, auth: string) {
     for (const msg of msgs ?? []) if (!msg.body.startsWith("[img]")) await admin.from("messages").update({ body: `[img]${url} ${msg.body}` }).eq("id", msg.id);
   } catch (e) { console.error("listing photo", e); }
 }
+/** Read what exactly they're after, so "black sambas" means Adidas Sambas, not any black shoe. Cheap, fast model; null on failure. */
+type Spec = { category?: string; color?: string; style?: string; name?: string; waterproof?: boolean };
+async function readSpec(auth: string, text: string): Promise<Spec | null> {
+  try {
+    const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ model: CHAT_MODEL, messages: [
+      { role: "system", content: "You turn a clothing request into a search spec. Reply with JSON only: {\"category\": one of top|bottom|jacket|shoes|dress|other (jumpers, shirts, tees, hoodies are top; coats are jacket; jeans, trousers, skirts are bottom; trainers, boots, heels are shoes), \"color\": a plain colour word or null, \"style\": the ONE most specific word an item's name must contain to count as a match, e.g. a model (samba, gazelle, 550, chuck), a brand when no model is given (nike, zara), or a distinctive style (chelsea, loafer, puffer, trench, cargo); null if the request is generic like 'black shoes' or 'a jacket', \"name\": a short shop-style product name with colour, brand and model when known (e.g. 'Black Adidas Samba OG', 'Navy Rain Jacket'), \"waterproof\": boolean}. Use real fashion knowledge: sambas are Adidas trainers, docs are Dr. Martens boots, AF1s are Nike Air Force 1 trainers, uggs are UGG boots." },
+      { role: "user", content: text },
+    ] }) });
+    if (!r.ok) return null;
+    const out = String((await r.json())?.choices?.[0]?.message?.content ?? "");
+    const m = out.match(/\{[\s\S]*\}/); if (!m) return null;
+    const j = JSON.parse(m[0]);
+    const spec: Spec = {};
+    if (["top", "bottom", "jacket", "shoes", "dress", "other"].includes(j.category)) spec.category = j.category;
+    if (typeof j.color === "string" && j.color.trim()) spec.color = j.color.trim().toLowerCase().slice(0, 20);
+    if (typeof j.style === "string" && j.style.trim()) spec.style = j.style.trim().toLowerCase().slice(0, 30);
+    if (typeof j.name === "string" && j.name.trim()) spec.name = j.name.trim().slice(0, 60);
+    if (typeof j.waterproof === "boolean") spec.waterproof = j.waterproof;
+    return spec;
+  } catch (e) { console.error("spec", e); return null; }
+}
+
 const later = (p: Promise<unknown>) => { try { (globalThis as any).EdgeRuntime?.waitUntil(p); } catch { /* run inline */ } };
 
 Deno.serve(async (req: Request) => {
@@ -111,7 +133,8 @@ Deno.serve(async (req: Request) => {
   // Acting, not chatting: "I need / want / looking for <item>" goes straight to the search, which
   // posts a concrete option (yours, a friend's to borrow, or a Vinted listing) with buttons.
   if (/\b(need|needs|want|wanna|looking for|get me|buy|borrow|find me|could use|after an?)\b/i.test(text)) {
-    const r = await db.rpc("rail_find", { p_body: text });
+    const spec = await readSpec(req.headers.get("Authorization") ?? "", text);
+    const r = await db.rpc("rail_find", { p_body: text, p_spec: spec });
     if (!r.error && r.data !== "unknown_item") { later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return json({ ok: true, ai: false, engine: "direct" }); }
   }
 
@@ -166,7 +189,7 @@ Deno.serve(async (req: Request) => {
   let posted = false;
   const run = async (name: string, input: any): Promise<string> => {
     switch (name) {
-      case "find_item": { const r = await db.rpc("rail_find", { p_body: String(input.query ?? "") }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return "Posted to the person: " + r.data; }
+      case "find_item": { const q = String(input.query ?? ""); const r = await db.rpc("rail_find", { p_body: q, p_spec: await readSpec(req.headers.get("Authorization") ?? "", q) }); if (r.error) return "Error: " + r.error.message; if (r.data === "unknown_item") return "Couldn't map that to a clothing type. Ask them to be more specific."; posted = true; later(photoForNewListing(db, uid, req.headers.get("Authorization") ?? "")); return "Posted to the person: " + r.data; }
       case "plan_week": { const r = await db.rpc("rail_plan_week"); posted = true; return r.error ? "Error: " + r.error.message : "Planned. Days needing something: " + JSON.stringify(r.data); }
       case "sell_unworn": { const r = await db.rpc("rail_scan_unworn"); if (r.error) return "Error: " + r.error.message; if (r.data) posted = true; return "Items offered for sale: " + JSON.stringify(r.data); }
       case "list_for_sale": { const r = await db.rpc("rail_list_items", { p_items: input.item_ids ?? [] }); if (!r.error) posted = true; return r.error ? "Error: " + r.error.message : "Listed: " + JSON.stringify(r.data); }

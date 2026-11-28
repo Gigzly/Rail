@@ -139,6 +139,14 @@ input,textarea,select{font:inherit;color:inherit}
 .toast i{width:30px;height:30px;border-radius:9px;background:var(--accent);flex:none;display:flex;align-items:center;justify-content:center}
 @keyframes drop{from{transform:translateY(20px);opacity:0}}
 .thr{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);text-align:left;width:100%}
+.ppEdit{position:relative;border-radius:50%;flex:none}
+.ppCam{position:absolute;right:-2px;bottom:-2px;width:28px;height:28px;border-radius:50%;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff}
+.board{display:grid;grid-template-columns:1.1fr 1fr;gap:10px;width:100%;max-width:420px}
+.board .me{border-radius:18px;overflow:hidden;background:#1a1a1c;aspect-ratio:3/4;width:100%;height:auto}
+.board .me img{width:100%;height:100%;object-fit:cover}
+.board .bits{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start}
+.board .bit{background:#fff;border-radius:14px;aspect-ratio:1;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.board .bit img{width:88%;height:88%;object-fit:contain}
 .pp{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 15px Inter;flex:none}
 .ub{min-width:20px;height:20px;border-radius:10px;background:var(--ink);color:#fff;font:600 11px Inter;display:flex;align-items:center;justify-content:center;padding:0 6px;flex:none}
 

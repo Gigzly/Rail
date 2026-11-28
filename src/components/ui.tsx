@@ -28,10 +28,10 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
 
 const TINTS = ["#EEF2FF", "#ECFDF5", "#FEF3C7", "#FCE7F3", "#E0F2FE", "#F3E8FF"];
 const INKS = ["#4338CA", "#047857", "#B45309", "#BE185D", "#0369A1", "#7E22CE"];
-/** A person's profile picture: their own photo if they've added one, otherwise their initials. */
-export function PersonPic({ p, size = 44, ring }: { p: { id?: string; name: string; photo_url?: string | null } | null | undefined; size?: number; ring?: boolean }) {
+/** A person's profile picture (avatar_url, never the full-body outfit photo), otherwise their initial. */
+export function PersonPic({ p, size = 44, ring }: { p: { id?: string; name: string; avatar_url?: string | null } | null | undefined; size?: number; ring?: boolean }) {
   const st: React.CSSProperties = { width: size, height: size, fontSize: Math.round(size * 0.36), outline: ring ? "2.5px solid var(--ink)" : undefined, outlineOffset: 2 };
-  if (p?.photo_url) return <div className="pp" style={{ ...st, overflow: "hidden", background: "var(--surf)" }}><img src={p.photo_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 12%" }} /></div>;
+  if (p?.avatar_url) return <div className="pp" style={{ ...st, overflow: "hidden", background: "var(--surf)" }}><img src={p.avatar_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>;
   const h = [...(p?.id ?? p?.name ?? "?")].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length;
   return <div className="pp" style={{ ...st, background: TINTS[h], color: INKS[h] }}>{(p?.name ?? "?").slice(0, 1).toUpperCase()}</div>;
 }

@@ -12,7 +12,7 @@ import { OnboardAsk, STEPS, welcome } from "./Onboard";
 import Settings from "./Settings";
 
 /** Avatar wearing the outfit for the chosen day, with a tiny day picker. */
-function OutfitOfTheDay() {
+function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
   const { events, profile, items, itemById, toast, reload } = useRail();
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i); return d; }), []);
   const firstWithPlan = days.find((d) => events.some((e) => e.status !== "errand" && sameDay(new Date(e.starts_at), d))) ?? days[0];
@@ -65,11 +65,11 @@ function OutfitOfTheDay() {
   return (
     <div style={{ padding: "0 14px 10px", flex: "none" }}>
       <div className="card row" style={{ gap: 10, padding: 10, alignItems: "stretch", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
-        <button className="lookBtn" onClick={() => (look ? setZoom(true) : usePhoto && pieces.length ? void tryOn() : undefined)} aria-label={look ? "See your look" : "Try this outfit on"} style={{ position: "relative", flex: "none" }}>
+        <button className="lookBtn" onClick={() => (look || pieces.length ? setZoom(true) : undefined)} aria-label="Open this outfit" style={{ position: "relative", flex: "none" }}>
           {look ? <div className="av photo" style={{ width: 64, height: 100 }}><img src={look} alt="You in this outfit" /></div>
             : <Avatar w={64} h={100} rain={ev?.rain} photo={usePhoto ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}
           {styling && <div className="lookBusy"><span className="spin" /></div>}
-          {usePhoto && pieces.length > 0 && !styling && <span className="lookTag">{look ? "View" : "Try on"}</span>}
+          {pieces.length > 0 && !styling && <span className="lookTag">{look ? "View" : "Open"}</span>}
         </button>
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
           <div className="row" style={{ gap: 4 }}>
@@ -98,13 +98,21 @@ function OutfitOfTheDay() {
         </div>
       </div>
       {adding && <AddEvent onClose={() => setAdding(false)} day={day} />}
-      {zoom && look && <Portal><div className="lightbox" onClick={() => setZoom(false)}>
-        <img src={look} alt="You in this outfit" />
+      {zoom && (look || pieces.length > 0) && <Portal><div className="lightbox" onClick={() => setZoom(false)}>
+        {ev && <div style={{ color: "#fff", font: "700 18px Inter", textAlign: "center" }}>{ev.title} · {timeStr(ev.starts_at)} <span style={{ color: "#aaa", fontWeight: 500 }}>{ev.wx} {ev.temp}°</span></div>}
+        {look ? <img src={look} alt="You in this outfit" />
+          : <div className="board" onClick={(e) => e.stopPropagation()}>
+              <div className="me">{usePhoto ? <img src={profile!.photo_url!} alt="You" /> : <Avatar w={180} h={240} rain={ev?.rain} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}</div>
+              <div className="bits">{pieces.map((p) => <div key={p!.id} className="bit">{p!.image_url ? <img src={p!.image_url} alt={p!.name} /> : <span style={{ font: "600 11px Inter", padding: 6, textAlign: "center" }}>{p!.name}</span>}</div>)}</div>
+            </div>}
+        {!look && <div style={{ color: "#ddd", font: "500 13px/1.4 Inter", textAlign: "center", maxWidth: 340 }}>{pieces.map((p) => p!.name).join(" · ")}</div>}
         <div className="row" style={{ gap: 8 }} onClick={(e) => e.stopPropagation()}>
           <button className="btn g" onClick={() => setZoom(false)}>Close</button>
-          <button className="btn l" disabled={styling} onClick={() => void tryOn()}>{styling ? <span className="spin" /> : "Restyle"}</button>
+          {usePhoto
+            ? <button className="btn l" disabled={styling} onClick={() => void tryOn()}>{styling ? <><span className="spin" /> Styling you…</> : look ? "Restyle" : "See it on me"}</button>
+            : <button className="btn l" onClick={() => { setZoom(false); onProfile?.(); }}>Add a full-body photo</button>}
         </div>
-        <div className="note" style={{ color: "#aaa" }}>AI preview made from your photo. Colours and fit are approximate.</div>
+        <div className="note" style={{ color: "#aaa", textAlign: "center" }}>{usePhoto ? (look ? "AI preview made from your photo. Colours and fit are approximate." : "Rail dresses your own photo in these exact clothes with AI (takes about 20 seconds).") : "Add a full-body photo in Profile → Outfit view and Rail can show every outfit on you."}</div>
       </div></Portal>}
     </div>
   );
@@ -178,7 +186,7 @@ export default function ChatHome() {
           <h1><span className="logoTile"><Logo size={18} /></span>Rail</h1>
           <div className="acts">{!onboarding && <button className="ib" aria-label="Clear chat" onClick={() => setClearing(true)}><Icon name="trash" /></button>}{!onboarding && <Bell onOpen={() => setBell(true)} />}<button onClick={() => setSettings(true)} aria-label="Profile"><Me /></button></div>
         </div>
-        {onboarding ? <div className="obProg"><i style={{ width: `${Math.round((profile!.onboard_step / (STEPS.length - 1)) * 100)}%` }} /></div> : profile && <OutfitOfTheDay />}
+        {onboarding ? <div className="obProg"><i style={{ width: `${Math.round((profile!.onboard_step / (STEPS.length - 1)) * 100)}%` }} /></div> : profile && <OutfitOfTheDay onProfile={() => setSettings(true)} />}
       </div>
       <div className="satCover" />
       <ChatLog t={rail} onScrollDir={setHideTop} padTop={topH}
