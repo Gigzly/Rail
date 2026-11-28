@@ -2,9 +2,10 @@
 //
 // Stored in profiles.sizes as
 //   { top: "M", bottom: "W30", shoe: "42", all: { top: ["M", "L"], bottom: ["W30", "W32"], shoe: ["42", "43"] } }
-// `all` holds every size. The single `top`/`bottom`/`shoe` values are kept (first size in the list) because the
-// database functions that borrow and buy for people still read them. Older profiles have no `all`; they read as
-// one-item lists, so no migration is needed.
+// `all` holds every size. The database matches borrows and buys against all of them (rail_sizes / rail_size_fits,
+// see supabase/migrations/20261129000000_multi_size_matching.sql). The single `top`/`bottom`/`shoe` values are kept
+// (first size in the list) for old profiles and anything else that reads them. Older profiles have no `all`; they
+// read as one-item lists, so no data migration is needed.
 
 export type SizeKey = "top" | "bottom" | "shoe";
 export const SIZE_KEYS: SizeKey[] = ["top", "bottom", "shoe"];

@@ -34,7 +34,7 @@ Facts (this is a beta, be accurate if asked): Vinted has no public API, so the p
 Style: a sharp stylist texting. 1–2 short sentences, plain text, no markdown, at most one emoji. Refer to friends by name and never guess anyone's gender: no he/she/his/her. Never invent items they own; use the context.
 If they're still onboarding, answer briefly and point them to the setup question waiting just below.`;
 
-// profiles.sizes: { top, bottom, shoe } (first size, still read by the database functions) + all: { top: [...], ... }.
+// profiles.sizes: { top, bottom, shoe } (first size, kept for old readers) + all: { top: [...], ... } (matched by rail_find).
 // Same format as src/sizes.ts in the app.
 type SizeKey = "top" | "bottom" | "shoe";
 function mergeSizes(old: any, input: Partial<Record<SizeKey, unknown>>) {
