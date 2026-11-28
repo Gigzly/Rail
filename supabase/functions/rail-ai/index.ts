@@ -13,25 +13,10 @@ const json = (body: unknown, status = 200) =>
 type Item = { name: string; category: string; color: string; color_name?: string; size?: string; brand?: string; waterproof?: boolean };
 const CATS = ["top", "bottom", "jacket", "shoes", "dress", "other"];
 
-const DEMO: Record<string, Item[]> = {
-  item: [{ name: "Cream knit jumper", category: "top", color: "#EFE4CF", color_name: "Cream", size: "M" }],
-  receipt: [
-    { name: "Straight jeans", category: "bottom", color: "#1d1d1f", color_name: "Black", size: "W32", brand: "Zara" },
-    { name: "Khaki overshirt", category: "top", color: "#7d7a4f", color_name: "Khaki", size: "M", brand: "Zara" },
-    { name: "Basic tee", category: "top", color: "#f2f2f2", color_name: "White", size: "M", brand: "Zara" },
-  ],
-  pile: [
-    { name: "Grey hoodie", category: "top", color: "#6b6b6b", color_name: "Grey" },
-    { name: "Blue jeans", category: "bottom", color: "#2c4a74", color_name: "Blue" },
-    { name: "Black tee", category: "top", color: "#1d1d1f", color_name: "Black" },
-    { name: "Red jumper", category: "top", color: "#9b2d30", color_name: "Red" },
-  ],
-};
-DEMO.video = [...DEMO.pile, { name: "Black boots", category: "shoes", color: "#1d1d1f", color_name: "Black" }, { name: "Navy puffer", category: "jacket", color: "#22324f", color_name: "Navy" }];
 
 const PROMPT: Record<string, string> = {
   item: "The photo shows one piece of clothing or footwear. Identify it.",
-  pile: "The photo shows several pieces of clothing laid out together. List every distinct item you can see.",
+  pile: "These photos (one or more) show pieces of clothing laid out. List every distinct item you can see. If an item appears in more than one photo, list it once.",
   receipt: "The photo is a shop receipt. List every clothing or footwear item bought. Use the line text to infer type, colour and size; expand abbreviations into plain names. Put the shop name in brand.",
   video: "These photos are frames, in order, from a short video sweeping across someone's wardrobe; neighbouring frames overlap. List every distinct clothing or footwear item you can see. Count each item once even if it appears in several frames.",
 };
@@ -173,48 +158,54 @@ Deno.serve(async (req: Request) => {
   const mode = ["item", "pile", "receipt", "video"].includes(body.mode ?? "") ? body.mode! : "item";
   const images = (body.images ?? []).slice(0, mode === "video" ? 12 : 8).filter((i) => i?.data && /^image\/(jpeg|png|webp)$/.test(i.media_type));
   if (images.length === 0) return json({ items: [], error: "No photo received." });
-  if (!key) {
-    try {
-      const data = await lovable(auth, { model: VISION_MODEL, messages: [
-        { role: "system", content: CATALOGUE },
-        { role: "user", content: [...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.media_type};base64,${i.data}` } })), { type: "text", text: PROMPT[mode] }] },
-      ] });
-      const text = String(data?.choices?.[0]?.message?.content ?? "");
-      const m = text.match(/\{[\s\S]*\}/);
-      const parsed = m ? JSON.parse(m[0]) : { items: [] };
-      const raw = Array.isArray(parsed.items) ? parsed.items : [];
-      const items = clean(raw).map((it, k) => ({ ...it, photo: Number.isInteger(raw[k]?.photo) ? Math.max(0, Math.min(images.length - 1, raw[k].photo)) : 0 }));
-      return json({ items, demo: false, engine: "lovable" });
-    } catch (e) {
-      console.error("lovable vision", e);
-      return json({ items: [], error: "Couldn't read that right now. Try again in a moment." });
-    }
-  }
 
-  const client = new Anthropic({ apiKey: key });
-  try {
-    const response = await client.beta.messages.create({
-      model: "claude-opus-5-5",
-      max_tokens: 4000,
-      output_config: { effort: "low" },
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: "You catalogue clothing for a wardrobe app. Reply with JSON only: {\"items\":[{\"name\":string (short plain name, e.g. 'Navy rain jacket'),\"category\":one of top|bottom|jacket|shoes|dress|other,\"color\":hex like #22324f,\"color_name\":string,\"size\":string or null,\"brand\":string or null,\"waterproof\":boolean}]}. Jumpers, shirts, tees and hoodies are tops; coats and jackets are jackets; jeans, trousers, shorts and skirts are bottoms. If nothing is visible, return {\"items\":[]}.",
-      messages: [{
-        role: "user",
-        content: [
-          ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.media_type as "image/jpeg", data: i.data } })),
-          { type: "text" as const, text: PROMPT[mode] },
-        ],
-      }],
-    } as any);
-    if ((response as any).stop_reason === "refusal") return json({ items: [], error: "Couldn't read that photo. Try another." });
-    const text = (response.content as any[]).filter((b) => b.type === "text").map((b) => b.text).join("");
-    const match = text.match(/\{[\s\S]*\}/);
-    const parsed = match ? JSON.parse(match[0]) : { items: [] };
-    return json({ items: clean(parsed.items), demo: false });
-  } catch (e) {
-    console.error("rail-ai error", e);
-    return json({ items: DEMO[mode], demo: true, error: "AI unavailable, showing a guess." });
+  // Claude first when its key is set, then Lovable AI. Never return made-up items: the app saves whatever comes back.
+  if (key) {
+    try { return json({ items: await claudeVision(key, images, mode), demo: false, engine: "claude" }); }
+    catch (e) { console.error("claude vision", e); }
+  }
+  try { return json({ items: await lovableVision(auth, images, mode), demo: false, engine: "lovable" }); }
+  catch (e) {
+    console.error("lovable vision", e);
+    return json({ items: [], error: "Couldn't read that right now. Try again in a moment." });
   }
 });
+
+type Img = { data: string; media_type: string };
+
+/** Parse the model's JSON and keep each item's best photo index (used as the item's picture). */
+function parseItems(text: string, count: number) {
+  const m = text.match(/\{[\s\S]*\}/);
+  const parsed = m ? JSON.parse(m[0]) : { items: [] };
+  const raw = Array.isArray(parsed.items) ? parsed.items : [];
+  return clean(raw).map((it, k) => ({ ...it, photo: Number.isInteger(raw[k]?.photo) ? Math.max(0, Math.min(count - 1, raw[k].photo)) : 0 }));
+}
+
+async function lovableVision(auth: string, images: Img[], mode: string) {
+  const data = await lovable(auth, { model: VISION_MODEL, messages: [
+    { role: "system", content: CATALOGUE },
+    { role: "user", content: [...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.media_type};base64,${i.data}` } })), { type: "text", text: PROMPT[mode] }] },
+  ] });
+  return parseItems(String(data?.choices?.[0]?.message?.content ?? ""), images.length);
+}
+
+async function claudeVision(key: string, images: Img[], mode: string) {
+  const client = new Anthropic({ apiKey: key });
+  const response = await client.beta.messages.create({
+    model: "claude-opus-5-5",
+    max_tokens: 4000,
+    output_config: { effort: "low" },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: CATALOGUE,
+    messages: [{
+      role: "user",
+      content: [
+        ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.media_type as "image/jpeg", data: i.data } })),
+        { type: "text" as const, text: PROMPT[mode] },
+      ],
+    }],
+  } as any);
+  if ((response as any).stop_reason === "refusal") throw new Error("refusal");
+  return parseItems((response.content as any[]).filter((b) => b.type === "text").map((b) => b.text).join(""), images.length);
+}

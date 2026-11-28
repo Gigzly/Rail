@@ -234,6 +234,7 @@ a{color:inherit}
 .jobTrack{height:4px;border-radius:2px;background:rgba(255,255,255,.14);margin-top:8px;overflow:hidden}
 .jobTrack i{display:block;height:100%;background:var(--accent);border-radius:2px;transition:width .5s var(--ease)}
 .job.done .jobTrack i{background:#5FA35A}.job.bad .jobTrack i{background:#E5484D}
+.job .btn{pointer-events:auto;height:32px;font-size:13px;padding:0 12px}
 .lookBtn{border-radius:14px}
 .lookBusy{position:absolute;inset:0;border-radius:14px;background:rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;z-index:4}
 .lookTag{position:absolute;left:50%;bottom:5px;transform:translateX(-50%);z-index:4;font:600 10px Inter;padding:3px 8px;border-radius:999px;background:rgba(12,12,13,.82);color:#fff;white-space:nowrap}

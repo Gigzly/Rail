@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { Toasts } from "./components/ui";
 import { RailProvider, useRail } from "./store";
 import { sb } from "./supabase";
-import { useJobs } from "./jobs";
+import { resumeScans, useJobs } from "./jobs";
 import { syncGoogle } from "./calendar";
 import { finishOAuth, needsFinish } from "./oauth";
 import Auth from "./screens/Auth";
@@ -22,6 +22,10 @@ function JobBar() {
         <div key={j.id} className={"job" + (j.done ? " done" : "") + (j.error ? " bad" : "")}>
           <div className="row" style={{ justifyContent: "space-between", gap: 8 }}><b>{j.done ? j.stage : j.label}</b><span>{j.done ? "" : j.stage}</span></div>
           <div className="jobTrack"><i style={{ width: `${j.pct}%` }} /></div>
+          {(j.retry || j.dismiss) && <div className="row" style={{ gap: 6, justifyContent: "flex-end", marginTop: 6 }}>
+            {j.dismiss && <button className="btn g s" onClick={j.dismiss}>Dismiss</button>}
+            {j.retry && <button className="btn s" onClick={j.retry}>Try again</button>}
+          </div>}
         </div>
       ))}
     </div>
@@ -30,6 +34,9 @@ function JobBar() {
 
 function Shell({ warn }: { warn?: string }) {
   const { loaded, profile, tab, reload, toast } = useRail();
+  const uid = profile?.id, bootstrapped = !!profile?.bootstrapped;
+  // Finish wardrobe scans that were interrupted by a reload or the app being closed.
+  useEffect(() => { if (uid) void resumeScans(uid, { bootstrapped, reload }); }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (warn) toast("Signed in, but Google isn't linked", warn); }, [warn, toast]);
   const google = !!(profile?.calendar_google || profile?.gmail_connected);
   // Pull fresh Google Calendar events and Gmail receipts when the app opens (the server skips it if it synced recently).
