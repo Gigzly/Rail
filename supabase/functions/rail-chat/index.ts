@@ -119,14 +119,52 @@ async function readSpec(auth: string, text: string, recent = ""): Promise<Spec |
   } catch (e) { console.error("spec", e); return null; }
 }
 
+/** Rail messages first: once every 12 hours, suggest borrowing ONE friend's item for an upcoming plan (Vinted as fallback). */
+async function nudge(db: any, uid: string, auth: string) {
+  const { data: me } = await db.from("profiles").select("last_nudge_at,bootstrapped").eq("id", uid).single();
+  if (!me?.bootstrapped || (me.last_nudge_at && Date.now() - new Date(me.last_nudge_at).getTime() < 12 * 3600000)) return { skipped: "recent" };
+  await db.from("profiles").update({ last_nudge_at: new Date().toISOString() }).eq("id", uid);
+  const now = new Date();
+  const [items, events, fr] = await Promise.all([
+    db.from("items").select("id,owner,name,category,color_name,status,shareable,waterproof"),
+    db.from("events").select("id,title,starts_at,rain,temp,status,outfit").eq("owner", uid).neq("status", "errand").gte("starts_at", now.toISOString()).lte("starts_at", new Date(now.getTime() + 7 * 86400000).toISOString()).order("starts_at"),
+    db.from("friendships").select("friend_id").eq("user_id", uid),
+  ]);
+  const friendIds = new Set((fr.data ?? []).map((f: any) => f.friend_id));
+  if (!friendIds.size || !(events.data ?? []).length) return { skipped: "nothing" };
+  const { data: people } = await db.from("profiles").select("id,name").in("id", [...friendIds]);
+  const nameOf = new Map((people ?? []).map((p: any) => [p.id, p.name]));
+  const all = items.data ?? [];
+  const byId = new Map(all.map((i: any) => [i.id, i.name]));
+  const mine = all.filter((i: any) => i.owner === uid && i.status === "owned").map((i: any) => `${i.name} (${i.category})`);
+  const free = all.filter((i: any) => friendIds.has(i.owner) && i.shareable && i.status === "owned")
+    .map((i: any) => ({ id: i.id, owner: nameOf.get(i.owner), name: i.name, category: i.category, color: i.color_name }));
+  if (!free.length) return { skipped: "no friend items" };
+  const plans = (events.data ?? []).map((e: any) => ({ id: e.id, day: new Date(e.starts_at).toLocaleDateString("en-IE", { weekday: "long", timeZone: "Europe/Dublin" }), title: e.title, rain: e.rain, temp: e.temp, outfit: Object.values(e.outfit ?? {}).map((id) => byId.get(id as string)).filter(Boolean) }));
+  try {
+    const r = await fetch(LLM_URL, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, signal: AbortSignal.timeout(20000), body: JSON.stringify({ model: CHAT_MODEL, messages: [
+      { role: "system", content: "You are Rail, a sharp personal stylist who runs the person's wardrobe. Pick the ONE most useful item to borrow from a friend for one upcoming plan: fill a real gap first (nothing to wear under an overshirt or cardigan, rain with no waterproof, cold with no jacket, the same outfit repeated across days), otherwise a clear upgrade that goes with what they're already wearing. Only pick from friends_free_items. Reply with JSON only: {\"event_id\": string, \"item_id\": string, \"message\": string} or {} if nothing is worth suggesting. The message is 1-2 short sentences texted to them: name the day and plan, the friend and the item, why it works with the rest of the outfit, and end with \"Want me to ask NAME?\". Plain text, at most one emoji, never he/she/his/her." },
+      { role: "user", content: JSON.stringify({ my_wardrobe: mine, my_plans: plans, friends_free_items: free }) },
+    ] }) });
+    if (!r.ok) return { skipped: "ai " + r.status };
+    const out = String((await r.json())?.choices?.[0]?.message?.content ?? "");
+    const m = out.match(/\{[\s\S]*\}/); if (!m) return { skipped: "no json" };
+    const pick = JSON.parse(m[0]);
+    if (!pick?.event_id || !pick?.item_id || !pick?.message) return { skipped: "nothing worth it" };
+    if (!free.some((f: any) => f.id === pick.item_id) || !plans.some((p: any) => p.id === pick.event_id)) return { skipped: "bad pick" };
+    const s = await db.rpc("rail_suggest", { p_event: pick.event_id, p_item: pick.item_id, p_message: String(pick.message) });
+    return s.error ? { skipped: s.error.message } : { suggested: true };
+  } catch (e) { console.error("nudge", e); return { skipped: "error" }; }
+}
+
 const later = (p: Promise<unknown>) => { try { (globalThis as any).EdgeRuntime?.waitUntil(p); } catch { /* run inline */ } };
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  let body: { text?: string };
+  let body: { text?: string; nudge?: boolean };
   try { body = await req.json(); } catch { return json({ error: "Invalid request" }, 400); }
   const text = String(body.text ?? "").trim().slice(0, 2000);
-  if (!text) return json({ error: "Empty message" }, 400);
+  if (!text && !body.nudge) return json({ error: "Empty message" }, 400);
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } }, auth: { persistSession: false },
@@ -134,6 +172,7 @@ Deno.serve(async (req: Request) => {
   const { data: u } = await db.auth.getUser();
   if (!u?.user) return json({ error: "Not signed in" }, 401);
   const uid = u.user.id;
+  if (body.nudge) return json(await nudge(db, uid, req.headers.get("Authorization") ?? ""));
 
   const key = Deno.env.get("ANTHROPIC_API_KEY");
 
@@ -214,7 +253,8 @@ Deno.serve(async (req: Request) => {
         const outfit: Record<string, string> = {};
         for (const id of (input.item_ids ?? []) as string[]) {
           const it: any = own.get(id); if (!it) continue;
-          const slot = it.category === "dress" ? "top" : it.category;
+          let slot = it.category === "dress" ? "top" : it.category;
+          if (slot === "top" && outfit.top) slot = "jacket"; // second top (overshirt, cardigan) is worn as the outer layer
           if (["top", "bottom", "shoes", "jacket"].includes(slot) && !outfit[slot]) outfit[slot] = id;
         }
         if (!Object.keys(outfit).length) return "Error: none of those ids are in their wardrobe";
@@ -223,10 +263,10 @@ Deno.serve(async (req: Request) => {
         const { data: evs } = await db.from("events").select("id,status,kind,starts_at").eq("owner", uid).gte("starts_at", startOfDay.toISOString()).lt("starts_at", endOfDay.toISOString()).order("starts_at");
         const ev = (evs ?? []).find((e: any) => e.status !== "errand");
         if (ev) {
-          const r = await db.from("events").update({ outfit, status: "ready" }).eq("id", ev.id);
+          const r = await db.from("events").update({ outfit, status: "ready", outfit_locked: true }).eq("id", ev.id);
           if (r.error) return "Error: " + r.error.message;
         } else {
-          const r = await db.from("events").insert({ owner: uid, title: String(input.title || new Date(`${date}T12:00:00Z`).toLocaleDateString("en-IE", { weekday: "long" })).slice(0, 80), starts_at: `${date}T12:00:00Z`, rain: false, temp: 11, wx: "☁️", kind: "casual", status: "ready", outfit });
+          const r = await db.from("events").insert({ owner: uid, title: String(input.title || new Date(`${date}T12:00:00Z`).toLocaleDateString("en-IE", { weekday: "long" })).slice(0, 80), starts_at: `${date}T12:00:00Z`, rain: false, temp: 11, wx: "☁️", kind: "casual", status: "ready", outfit, outfit_locked: true });
           if (r.error) return "Error: " + r.error.message;
         }
         return "Saved to their plan for " + date + ": " + Object.values(outfit).map((id) => (own.get(id) as any).name).join(", ") + ". The outfit card now shows it.";

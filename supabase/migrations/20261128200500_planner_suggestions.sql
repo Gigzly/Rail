@@ -1,0 +1,7 @@
+-- Applied to rail-hackathon on 28 Nov via the Supabase MCP (migrations "planner_variety_and_layers" and "rail_suggest_borrow").
+-- * events.outfit_locked: outfits chosen in chat aren't overwritten by re-planning.
+-- * rail_plan_for rotates tops/bottoms/shoes so neighbouring days differ, puts a plain top under overshirts/cardigans
+--   (worn open in the jacket slot on mild days), and attaches the friend's item photo to rain-gap suggestions.
+-- * rail_suggest(event, friend item, message): Rail's proactive "borrow X from Y for Monday" message with
+--   Ask / Vinted instead / No thanks buttons. rail-chat calls it at most every 12 hours (profiles.last_nudge_at).
+-- Live definitions: select pg_get_functiondef('public.rail_plan_for(uuid)'::regprocedure);

@@ -32,7 +32,8 @@ Deno.serve(async (req: Request) => {
   ]);
   if (!prof?.photo_url) return json({ error: "Add a full-body photo first (Profile → Outfit view)." }, 400);
   if (!ev) return json({ error: "Plan not found" }, 404);
-  const ids = ["jacket", "top", "bottom", "shoes"].map((k) => (ev.outfit ?? {})[k]).filter(Boolean) as string[];
+  const slots = ["jacket", "top", "bottom", "shoes"].filter((k) => (ev.outfit ?? {})[k]);
+  const ids = slots.map((k) => (ev.outfit ?? {})[k]) as string[];
   if (!ids.length) return json({ error: "No outfit planned yet" }, 400);
   const key = `${prof.photo_url}|${ids.join(",")}`;
   if (!body.force && ev.look_url && ev.look_key === key) return json({ url: ev.look_url, cached: true });
@@ -44,11 +45,13 @@ Deno.serve(async (req: Request) => {
 
   const { data: items } = await db.from("items").select("id,name,category,color_name,brand,image_url").in("id", ids);
   const pieces = ids.map((id) => (items ?? []).find((i: any) => i.id === id)).filter(Boolean) as any[];
-  const described = pieces.map((p) => `${p.category}: ${[p.color_name, p.brand, p.name].filter(Boolean).join(" ")}`).join("; ");
+  const label = (p: any) => { const slot = slots[ids.indexOf(p.id)]; return slot === "jacket" && p.category === "top" ? "outer layer, worn open over the top" : slot; };
+  const described = pieces.map((p) => `${label(p)}: ${[p.color_name, p.brand, p.name].filter(Boolean).join(" ")}`).join("; ");
+  const onlyLayer = !slots.includes("jacket") && /overshirt|shacket|cardigan|flannel/i.test(pieces.find((p) => p.id === ev.outfit?.top)?.name ?? "");
   const refs = pieces.filter((p) => /^https:\/\//.test(p.image_url ?? "")).slice(0, 3);
 
   const content: any[] = [
-    { type: "text", text: `Edit the FIRST photo: dress this exact person in the outfit below. Keep their face, hair, skin tone, body shape, pose, framing and background exactly the same; only change the clothes. Photorealistic, natural fabric folds and lighting, full body visible. Outfit — ${described}.${refs.length ? " The other photos show the actual garments; match their colour, style and details." : ""}${ev.rain ? " It's raining, so the jacket is worn closed." : ""}` },
+    { type: "text", text: `Edit the FIRST photo: dress this exact person in the outfit below. Keep their face, hair, skin tone, body shape, pose, framing and background exactly the same; only change the clothes. Photorealistic, natural fabric folds and lighting, full body visible. Outfit — ${described}. Wear exactly these garments and nothing else visible.${onlyLayer ? " The overshirt is the only top, so wear it buttoned up with no t-shirt showing." : ""}${refs.length ? " The other photos show the actual garments; match their colour, style and details." : ""}${ev.rain ? " It's raining, so the jacket is worn closed." : ""}` },
     { type: "image_url", image_url: { url: prof.photo_url } },
     ...refs.map((p) => ({ type: "image_url", image_url: { url: p.image_url } })),
   ];

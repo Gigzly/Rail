@@ -41,6 +41,7 @@ export default function BuySell() {
         </div>
 
         {seg === "sell" && <>
+          <div className="t2" style={{ fontSize: 12.5, lineHeight: 1.45, padding: "0 4px" }}><b style={{ color: "var(--ink)" }}>How Rail sells for you:</b> it lists at a fair price, answers buyers, turns down offers under your lowest price and counters them, drops the price a little if nothing happens, and asks you before accepting (unless you're on Full autopilot).</div>
           {offerApprovals.map((a) => <ApprovalCard key={a.id} a={a} />)}
           {listings.length === 0 && <div className="empty">Nothing listed yet.<br />Rail will suggest things you never wear, or tap any item in your wardrobe and choose "Sell it for me".</div>}
           {listings.length > 0 && (
@@ -51,15 +52,17 @@ export default function BuySell() {
                 const pending = lo.find((o) => o.status === "pending_approval");
                 const countered = lo.find((o) => o.status === "countered");
                 let status = <span className="chip vin">{l.platform}</span>;
-                let sub = `Live · ${eur(l.price)}${l.watchers ? ` · ${l.watchers} watching` : ""}`;
-                if (l.status === "sold") { status = <span className="chip ok">✓ Sold</span>; sub = `Sold ${eur(l.sold_price)} · label sent`; }
-                else if (pending) { sub = `${eur(pending.amount)} offer · needs you`; status = <span className="chip warn">Offer</span>; }
-                else if (countered) { sub = `${countered.buyer_name} offered ${eur(countered.amount)} · Rail countered ${eur(countered.counter)}`; status = <span className="chip">Haggling</span>; }
-                else if (l.dropped) sub += " · price dropped";
+                let sub = `Live at ${eur(l.price)}${l.watchers ? ` · ${l.watchers} watching` : ""} · won't go below ${eur(l.floor)}`;
+                // Plain-English account of what Rail is doing in the negotiation.
+                let why = "";
+                if (l.status === "sold") { status = <span className="chip ok">✓ Sold</span>; sub = `Sold ${eur(l.sold_price)} · label sent`; why = "Rail accepted, sent the buyer the postage label and moved the money to your balance."; }
+                else if (pending) { sub = `${pending.buyer_name} offered ${eur(pending.amount)} · needs you`; status = <span className="chip warn">Offer</span>; why = `That's at or above your lowest (${eur(l.floor)}), so it's your call: accept it in the card above or decline.`; }
+                else if (countered) { sub = `${countered.buyer_name} offered ${eur(countered.amount)} · Rail countered ${eur(countered.counter)}`; status = <span className="chip">Haggling</span>; why = `${eur(countered.amount)} was under your lowest (${eur(l.floor)}), so Rail turned it down and offered ${eur(countered.counter)} instead. Waiting on ${countered.buyer_name}.`; }
+                else if (l.dropped) { sub += " · price dropped"; why = `No offers for a while, so Rail dropped the price 10%. It never goes below ${eur(l.floor)}.`; }
                 return (
                   <div className="li" key={l.id}>
                     <div className="th">{it && <Cloth item={it} />}</div>
-                    <div style={{ flex: 1, minWidth: 0 }}><div className="t1">{it?.name ?? "Item"}</div><div className="t2" style={pending ? { color: "var(--warn)", fontWeight: 600 } : {}}>{sub}</div></div>
+                    <div style={{ flex: 1, minWidth: 0 }}><div className="t1">{it?.name ?? "Item"}</div><div className="t2" style={pending ? { color: "var(--warn)", fontWeight: 600 } : {}}>{sub}</div>{why && <div className="t2" style={{ fontSize: 12, marginTop: 3, color: "var(--ink2)" }}>{why}</div>}</div>
                     {status}
                   </div>
                 );

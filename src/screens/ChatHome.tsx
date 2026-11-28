@@ -12,6 +12,7 @@ import { OnboardAsk, STEPS, welcome } from "./Onboard";
 import Settings from "./Settings";
 
 /** Avatar wearing the outfit for the chosen day, with a tiny day picker. */
+let nudged = false;
 /** Try-on looks already attempted this session (by look key), so a failure never loops and burns AI credits. */
 const triedLooks = new Set<string>();
 const lookKeyOf = (photo: string | null | undefined, ev: RailEvent) =>
@@ -77,6 +78,11 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
       } else { await reload(); setZoom(true); }
     } finally { setStyling(false); }
   };
+  // You can only log an outfit as worn on the day itself or the day after.
+  const canLogWear = !!ev && (() => { const d = new Date(ev.starts_at); d.setHours(0, 0, 0, 0); const t = new Date(); t.setHours(0, 0, 0, 0); const diff = (t.getTime() - d.getTime()) / 86400000; return diff >= 0 && diff <= 1; })();
+  // Swipe the outfit card left/right to move between days.
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const moveDay = (dir: 1 | -1) => { const i = days.findIndex((d) => sameDay(d, day)); const n = days[i + dir]; if (n) setSel(n); };
   const wore = async () => {
     const ids = pieces.filter((p) => p!.owner === profile!.id).map((p) => p!.id);
     await sb.rpc("rail_mark_worn", { p_items: ids });
@@ -86,7 +92,9 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
 
   return (
     <div style={{ padding: "0 14px 10px", flex: "none" }}>
-      <div className="card row" style={{ gap: 10, padding: 10, alignItems: "stretch", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
+      <div className="card row" onTouchStart={(e) => { swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+        onTouchEnd={(e) => { const s0 = swipe.current; swipe.current = null; if (!s0) return; const dx = e.changedTouches[0].clientX - s0.x, dy = e.changedTouches[0].clientY - s0.y; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) moveDay(dx < 0 ? 1 : -1); }}
+        style={{ gap: 10, padding: 10, alignItems: "stretch", touchAction: "pan-y", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
         <button className="lookBtn" onClick={() => (look || pieces.length ? setZoom(true) : undefined)} aria-label="Open this outfit" style={{ position: "relative", flex: "none" }}>
           {look ? <div className="av photo" style={{ width: 64, height: 100 }}><img src={look} alt="You in this outfit" /></div>
             : <Avatar w={64} h={100} rain={ev?.rain} photo={usePhoto ? profile!.photo_url : null} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}
@@ -110,7 +118,7 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
               : <div className="t2" style={{ color: "var(--ink)" }}>{pieces.map((p) => p!.name).join(" · ") || "Add clothes so Rail can dress you"}</div>}
             <div className="row" style={{ gap: 6, marginTop: "auto" }}>
               {ev.status === "sorted" && <span className="chip ok" style={{ height: 28 }}>Sorted</span>}
-              {pieces.length > 0 && <button className="btn g s" style={{ height: 30 }} onClick={() => void wore()}>Wore it</button>}
+              {pieces.length > 0 && canLogWear && <button className="btn g s" style={{ height: 30 }} onClick={() => void wore()}>Wore it</button>}
               <button className="btn g s" style={{ height: 30 }} onClick={() => void swap()}>Swap</button>
             </div>
           </> : <>
@@ -182,6 +190,8 @@ export default function ChatHome() {
   const [topH, setTopH] = useState(0);
   const others = threads.filter((t) => t.kind !== "rail" && t.unread).length;
   const onboarding = !!profile && !profile.bootstrapped;
+  // Rail messages first: at most every 12 hours (the server decides), suggest something to borrow for the week.
+  useEffect(() => { if (onboarding || nudged) return; nudged = true; void sb.functions.invoke("rail-chat", { body: { nudge: true } }).then(({ data }) => { if (data?.suggested) void reload(); }); }, [onboarding]); // eslint-disable-line react-hooks/exhaustive-deps
   const posted = useRef(false);
 
   useLayoutEffect(() => {
@@ -209,7 +219,7 @@ export default function ChatHome() {
       <div className={"topbar" + (hideTop ? " hide" : "")} ref={topRef}>
         <div className="hdr">
           <h1><span className="logoTile"><Logo size={18} /></span>Rail</h1>
-          <div className="acts">{!onboarding && <button className="ib" aria-label="Clear chat" onClick={() => setClearing(true)}><Icon name="trash" /></button>}{!onboarding && <Bell onOpen={() => setBell(true)} />}<button onClick={() => setSettings(true)} aria-label="Profile"><Me /></button></div>
+          <div className="acts">{!onboarding && <button className="ib" aria-label="Fresh start" onClick={() => setClearing(true)}><Icon name="refresh" /></button>}{!onboarding && <Bell onOpen={() => setBell(true)} />}<button onClick={() => setSettings(true)} aria-label="Profile"><Me /></button></div>
         </div>
         {onboarding ? <div className="obProg"><i style={{ width: `${Math.round((profile!.onboard_step / (STEPS.length - 1)) * 100)}%` }} /></div> : profile && <OutfitOfTheDay onProfile={() => setSettings(true)} />}
       </div>
@@ -228,9 +238,9 @@ export default function ChatHome() {
       )}
       {bell && <NoticeSheet onClose={() => setBell(false)} />}
       {clearing && <Sheet onClose={() => setClearing(false)}>
-        <b className="h2">Clear this chat?</b>
-        <div className="t2">Your messages with Rail are deleted. Your wardrobe, plans, friends and anything waiting for your OK stay as they are.</div>
-        <button className="btn big" style={{ background: "var(--bad)" }} onClick={() => void (async () => { await sb.rpc("rail_clear_chat"); setClearing(false); await reload(); })()}>Clear chat</button>
+        <b className="h2">Start a fresh chat?</b>
+        <div className="t2">Rail starts a new conversation. Your wardrobe, plans, friends and anything waiting for your OK stay as they are.</div>
+        <button className="btn big" onClick={() => void (async () => { await sb.rpc("rail_clear_chat"); setClearing(false); await reload(); })()}>Start fresh</button>
         <button className="btn g big" onClick={() => setClearing(false)}>Cancel</button>
       </Sheet>}
       {settings && <Settings onClose={() => setSettings(false)} />}
