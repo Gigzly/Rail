@@ -14,17 +14,29 @@ export function Pic({ t, size = 48 }: { t: Thread; size?: number }) {
 }
 
 /** The conversation itself, with Rail's tap-to-approve buttons. */
-export function ChatLog({ t }: { t: Thread }) {
+export function ChatLog({ t, onScrollDir }: { t: Thread; onScrollDir?: (down: boolean) => void }) {
   const { messages, approvals, respond, reload } = useRail();
   const [busy, setBusy] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const lastY = useRef(0);
+  const auto = useRef(0);
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (!onScrollDir) return;
+    const y = e.currentTarget.scrollTop;
+    if (Date.now() < auto.current) { lastY.current = y; return; }
+    const dy = y - lastY.current;
+    if (y < 8) { onScrollDir(false); lastY.current = y; return; }
+    if (Math.abs(dy) < 12) return;
+    onScrollDir(dy > 0);
+    lastY.current = y;
+  };
   const msgs = messages.filter((m) => m.thread_id === t.id);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
+  useEffect(() => { auto.current = Date.now() + 400; end.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
   useEffect(() => { if (t.unread) void sb.rpc("rail_read_thread", { p_thread: t.id }).then(() => reload()); }, [t.id, t.unread, reload]);
   const tap = async (approval: string, decision: string) => { setBusy(approval + decision); await respond(approval, decision); setBusy(null); };
   const peerLabel = t.kind === "buyer" ? t.title.split(" · ")[0] : t.title;
   return (
-    <div className="chat">
+    <div className="chat" onScroll={onScroll}>
       {msgs.map((m) => {
         const mine = m.sender === "me";
         const onBehalf = m.sender === "rail" && t.kind !== "rail";

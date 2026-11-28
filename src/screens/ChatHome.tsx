@@ -110,16 +110,19 @@ export default function ChatHome() {
   const [bell, setBell] = useState(false);
   const [settings, setSettings] = useState(false);
   const [camera, setCamera] = useState(false);
+  const [hideTop, setHideTop] = useState(false);
   const others = threads.filter((t) => t.kind !== "rail" && t.unread).length;
 
   return (
     <>
+      <div className={"topbar" + (hideTop ? " hide" : "")}>
       <div className="hdr" style={{ paddingBottom: 10 }}>
         <h1><Logo />Rail</h1>
         <div className="acts"><Bell onOpen={() => setBell(true)} /><button onClick={() => setSettings(true)} aria-label="Settings"><Me /></button></div>
       </div>
       {profile && <OutfitOfTheDay />}
-      {rail ? <ChatLog t={rail} /> : <div className="chat" />}
+      </div>
+      {rail ? <ChatLog t={rail} onScrollDir={setHideTop} /> : <div className="chat" />}
       {menu ? (
         <MenuFooter active="chat" onHome={() => setMenu(false)} />
       ) : (
