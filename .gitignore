@@ -4,3 +4,5 @@ tests/shots
 .env
 *.log
 tests/shots*/
+.DS_Store
+.claude

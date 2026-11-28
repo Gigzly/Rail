@@ -40,6 +40,14 @@ NODE_PATH=$(npm root -g) node tests/e2e.mjs http://127.0.0.1:4173   # end-to-end
 Every PR to `main` runs [.github/workflows/ci.yml](.github/workflows/ci.yml) (about a minute): typecheck, unit tests (`tests/unit`, Node's built-in runner), production build, and `deno check` on the Supabase edge functions. Run the same web checks locally with `npm run ci`.
 The end-to-end test is not in CI because it signs up real accounts on the live Supabase project.
 
+## Waitlist page
+The public waitlist at https://rail-wardrobe.lovable.app/waitlist is served by the Lovable project "Rail Wardrobe", not by this app. Its source of truth is [marketing/waitlist.tsx](marketing/waitlist.tsx), and the Lovable project holds an exact copy at `src/routes/waitlist.tsx`. Merging here does not deploy it. To ship a change:
+1. Edit `marketing/waitlist.tsx` here.
+2. Copy it verbatim over `src/routes/waitlist.tsx` in Lovable, changing nothing else. With the Lovable MCP, use `send_message` with the full file, then `read_file` to check the copy matches.
+3. Publish the Lovable project. Publishing ships everything on Lovable's main, not just this page.
+
+Keep the file out of `src/`: it imports `@tanstack/react-router`, which this app doesn't install, so the typecheck would fail. Sign-ups go to `join_waitlist` and `waitlist_count` in the same Supabase project as the app.
+
 ## Turn on real AI
 Supabase dashboard → Edge Functions → Secrets → add `ANTHROPIC_API_KEY`. No redeploy needed.
 
