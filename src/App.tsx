@@ -122,7 +122,7 @@ export default function App() {
         access[session.user.id] === undefined ? <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}><span className="spin" /></div>
         : access[session.user.id] ? <RailProvider key={session.user.id} uid={session.user.id}><Shell warn={warn} /></RailProvider>
         : <ComingSoon signedIn />
-      ) : <ComingSoon />}
+      ) : <Auth />}
     </div>
   );
 }
