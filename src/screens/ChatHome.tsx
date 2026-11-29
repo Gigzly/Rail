@@ -83,6 +83,15 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
   // Swipe the outfit card left/right to move between days.
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const moveDay = (dir: 1 | -1) => { const i = days.findIndex((d) => sameDay(d, day)); const n = days[i + dir]; if (n) setSel(n); };
+  const dayIdx = days.findIndex((d) => sameDay(d, day));
+  const onSwipeEnd = (e: React.TouchEvent) => { const s0 = swipe.current; swipe.current = null; if (!s0) return; const dx = e.changedTouches[0].clientX - s0.x, dy = e.changedTouches[0].clientY - s0.y; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) moveDay(dx < 0 ? 1 : -1); };
+  // The open outfit view moves between days too: swipe, the arrow buttons, or the keyboard arrows.
+  useEffect(() => {
+    if (!zoom) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "ArrowRight") moveDay(1); else if (e.key === "ArrowLeft") moveDay(-1); else if (e.key === "Escape") setZoom(false); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const wore = async () => {
     const ids = pieces.filter((p) => p!.owner === profile!.id).map((p) => p!.id);
     await sb.rpc("rail_mark_worn", { p_items: ids });
@@ -93,7 +102,7 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
   return (
     <div style={{ padding: "0 14px 10px", flex: "none" }}>
       <div className="card row" onTouchStart={(e) => { swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
-        onTouchEnd={(e) => { const s0 = swipe.current; swipe.current = null; if (!s0) return; const dx = e.changedTouches[0].clientX - s0.x, dy = e.changedTouches[0].clientY - s0.y; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) moveDay(dx < 0 ? 1 : -1); }}
+        onTouchEnd={onSwipeEnd}
         style={{ gap: 10, padding: 10, alignItems: "stretch", touchAction: "pan-y", background: ev?.status === "gap" ? "var(--warnBg)" : undefined }}>
         <button className="lookBtn" onClick={() => (look || pieces.length ? setZoom(true) : undefined)} aria-label="Open this outfit" style={{ position: "relative", flex: "none" }}>
           {look ? <div className="av photo" style={{ width: 64, height: 100 }}><img src={look} alt="You in this outfit" /></div>
@@ -128,9 +137,17 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
         </div>
       </div>
       {adding && <AddEvent onClose={() => setAdding(false)} day={day} />}
-      {zoom && (look || pieces.length > 0) && <Portal><div className="lightbox" onClick={() => setZoom(false)}>
-        {ev && <div style={{ color: "#fff", font: "700 18px Inter", textAlign: "center" }}>{ev.title} · {timeStr(ev.starts_at)} <span style={{ color: "#aaa", fontWeight: 500 }}>{ev.wx} {ev.temp}°</span></div>}
-        {<div className="board" onClick={(e) => e.stopPropagation()}>
+      {zoom && <Portal><div className="lightbox" onClick={() => setZoom(false)} style={{ touchAction: "pan-y" }}
+        onTouchStart={(e) => { swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }} onTouchEnd={onSwipeEnd}>
+        <div className="row" style={{ gap: 10, alignItems: "center" }} onClick={(e) => e.stopPropagation()}>
+          <button className="btn g s" aria-label="Previous day" disabled={dayIdx <= 0} onClick={() => moveDay(-1)} style={{ width: 34, height: 34, padding: 0, opacity: dayIdx <= 0 ? 0.3 : 1 }}>‹</button>
+          <div style={{ color: "#fff", font: "700 18px Inter", textAlign: "center", minWidth: 0 }}>
+            <div style={{ color: "#aaa", font: "600 12px Inter", marginBottom: 2 }}>{dayIdx === 0 ? "Today" : dayName(day)}</div>
+            {ev ? <>{ev.title} · {timeStr(ev.starts_at)} <span style={{ color: "#aaa", fontWeight: 500 }}>{ev.wx} {ev.temp}°</span></> : "Nothing planned"}
+          </div>
+          <button className="btn g s" aria-label="Next day" disabled={dayIdx >= days.length - 1} onClick={() => moveDay(1)} style={{ width: 34, height: 34, padding: 0, opacity: dayIdx >= days.length - 1 ? 0.3 : 1 }}>›</button>
+        </div>
+        {(look || pieces.length > 0) && <div className="board" onClick={(e) => e.stopPropagation()}>
               <div className="me" style={{ position: "relative" }}>{look ? <img src={look} alt="You in this outfit" /> : usePhoto ? <img src={profile!.photo_url!} alt="You" style={busy ? { filter: "blur(3px) brightness(.7)" } : undefined} /> : <Avatar w={180} h={240} rain={ev?.rain} skin={profile!.skin} hair={profile!.hair} top={o.top} bottom={o.bottom} shoes={o.shoes} jacket={o.jacket} />}
                 {busy && <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", gap: 8, alignItems: "center", justifyContent: "center", color: "#fff", font: "600 13px Inter" }}><span className="spin" />Styling you…</div>}</div>
               <div className="bits">{pieces.map((p) => <div key={p!.id} className="bit">{p!.image_url ? <img src={p!.image_url} alt={p!.name} /> : <span style={{ font: "600 11px Inter", padding: 6, textAlign: "center" }}>{p!.name}</span>}</div>)}</div>
@@ -138,12 +155,13 @@ function OutfitOfTheDay({ onProfile }: { onProfile?: () => void }) {
         <div style={{ color: "#ddd", font: "500 13px/1.4 Inter", textAlign: "center", maxWidth: 340 }}>{pieces.map((p) => p!.name).join(" · ")}</div>
         <div className="row" style={{ gap: 8 }} onClick={(e) => e.stopPropagation()}>
           <button className="btn g" onClick={() => setZoom(false)}>Close</button>
-          {usePhoto
+          {!(look || pieces.length > 0) ? null : usePhoto
             ? (look ? <button className="btn g" disabled={busy} onClick={() => void tryOn()}>{styling ? <span className="spin" /> : "Restyle"}</button>
                     : <button className="btn l" disabled={busy} onClick={() => void tryOn()}>{busy ? <><span className="spin" /> Styling you…</> : "See it on me"}</button>)
             : <button className="btn l" onClick={() => { setZoom(false); onProfile?.(); }}>Add a full-body photo</button>}
         </div>
-        <div className="note" style={{ color: "#aaa", textAlign: "center" }}>{usePhoto ? (look ? "AI preview made from your photo. Colours and fit are approximate." : "Rail dresses your own photo in these exact clothes with AI (about 15 seconds).") : "Add a full-body photo in Profile → Outfit view and Rail can show every outfit on you."}</div>
+        {(look || pieces.length > 0) && <div className="note" style={{ color: "#aaa", textAlign: "center" }}>{usePhoto ? (look ? "AI preview made from your photo. Colours and fit are approximate." : "Rail dresses your own photo in these exact clothes with AI (about 15 seconds).") : "Add a full-body photo in Profile → Outfit view and Rail can show every outfit on you."}</div>}
+        {dayIdx < days.length - 1 && <div className="note" style={{ color: "#777", textAlign: "center" }}>Swipe for other days</div>}
       </div></Portal>}
     </div>
   );
